@@ -279,10 +279,10 @@ async function test(name, fn) { await fn(); assert.equal(pending.length,0,`${nam
 			await handlers['Item.item_group'][0](frm);
 			assert.equal(calls[0][0],'jagadamba.jagadamba.item_code.get_item_code_preview');
 			assert.deepEqual(JSON.parse(JSON.stringify(calls[0][1])),{item_group:'Pipes',item_type:'Trailers'});
-			assert.equal(reqd.item_code,false);assert.equal(props['item_code.read_only'],1);
+			assert.equal(reqd.item_code,false);assert.equal(props['item_code.placeholder'],'Generated on save');
 			assert.match(props['item_code.description'],/4040600069/);assert.equal(frm.doc.item_code,'');
 			frm.doc.item_group='Other';await handlers['Item.item_group'][0](frm);
-			assert.equal(reqd.item_code,true);assert.equal(props['item_code.read_only'],0);
+			assert.equal(reqd.item_code,true);assert.equal(props['item_code.placeholder'],'');
 			const typeless=form('Item',{item_group:'Pipes',item_code:'OWN'});typeless.set_df_property=()=>{};typeless.toggle_reqd=()=>{};
 			await handlers['Item.item_group'][0](typeless);assert.equal(typeless.doc.item_code,'OWN');assert.equal(calls.length,2,'no lookup without a Type');
 			const saved=form('Item',{item_group:'Pipes',custom_types:'Trailers',item_code:'4040600001'},false);
@@ -324,6 +324,21 @@ async function test(name, fn) { await fn(); assert.equal(pending.length,0,`${nam
 			assert.equal(frm.doc.quotation_to,'Customer');assert.equal(frm.doc.party_name,'Acme LLC');
 			assert.equal(frm.doc.enquiry_reference,'CRM-LEAD-1');
 		} finally {context.frappe.call=original;}
+	});
+	await test('bom grid: cutting columns fit the 10-unit grid and switch back',async()=>{
+		const docfields={description:{in_list_view:1,columns:3},item_code:{in_list_view:1,columns:3},qty:{in_list_view:1,columns:2},uom:{in_list_view:1,columns:1},
+			custom_part_description:{},custom_pieces:{},custom_length:{},custom_width:{}};
+		let resets=0;
+		const grid={get_docfield:f=>docfields[f],update_docfield_property:(f,p,v)=>{docfields[f][p]=v;},reset_grid:()=>{resets++;}};
+		const frm=form('BOM',{custom_cutting_list:1});frm.fields_dict={items:{grid}};
+		context.cint=v=>parseInt(v||0,10);
+		await handlers['BOM.refresh'].at(-1)(frm);
+		const shown=Object.entries(docfields).filter(([,d])=>d.in_list_view);
+		assert.equal(shown.reduce((sum,[,d])=>sum+(d.columns||0),0),10);
+		assert.equal(docfields.description.in_list_view,0);assert.equal(docfields.custom_pieces.in_list_view,1);
+		await handlers['BOM.refresh'].at(-1)(frm);assert.equal(resets,1,'no redraw when nothing changes');
+		frm.doc.custom_cutting_list=0;await handlers['BOM.custom_cutting_list'][0](frm);
+		assert.deepEqual([docfields.description.in_list_view,docfields.description.columns,docfields.custom_pieces.in_list_view],[1,3,0]);
 	});
 	await test('bom cutting line: server weight sets unit weight and qty',async()=>{
 		const original=context.frappe.call;const calls=[];

@@ -59,12 +59,31 @@ frappe.ui.form.on("BOM", {
 });
 
 function show_cutting_columns(frm) {
+	// The grid shows at most 10 column units: for a cutting list Item Description makes way for
+	// Part (2), Pieces, Length and Width (1 each), with Item Code 2, Qty 2 and UOM 1.
+	const CUTTING_COLUMNS = {
+		description: {in_list_view: 0}, item_code: {columns: 2}, custom_part_description: {in_list_view: 1, columns: 2},
+		custom_pieces: {in_list_view: 1, columns: 1}, custom_length: {in_list_view: 1, columns: 1},
+		custom_width: {in_list_view: 1, columns: 1}, qty: {columns: 2}, uom: {columns: 1},
+	};
 	const grid = frm.fields_dict.items && frm.fields_dict.items.grid;
 	if (!grid || !grid.update_docfield_property) return;
-	const show = frm.doc.custom_cutting_list ? 1 : 0;
-	const columns = ["custom_part_description", "custom_pieces", "custom_length", "custom_width"];
-	if (columns.every(field => cint((grid.get_docfield(field) || {}).in_list_view) === show)) return;
-	for (const field of columns) grid.update_docfield_property(field, "in_list_view", show);
+	const show = !!frm.doc.custom_cutting_list;
+	if (grid.__jagadamba_cutting === show) return;
+	if (!grid.__jagadamba_defaults) {
+		// What ERPNext had, so a BOM switched to another Type gets its usual columns back.
+		grid.__jagadamba_defaults = Object.fromEntries(Object.keys(CUTTING_COLUMNS).map(field => {
+			const df = grid.get_docfield(field) || {};
+			return [field, {in_list_view: cint(df.in_list_view), columns: df.columns}];
+		}));
+	}
+	for (const [field, props] of Object.entries(CUTTING_COLUMNS)) {
+		for (const prop of Object.keys(props)) {
+			const value = show ? props[prop] : grid.__jagadamba_defaults[field][prop];
+			grid.update_docfield_property(field, prop, value);
+		}
+	}
+	grid.__jagadamba_cutting = show;
 	if (grid.reset_grid) grid.reset_grid();
 	else grid.refresh();
 }
