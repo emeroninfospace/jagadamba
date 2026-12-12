@@ -322,6 +322,9 @@ class LayoutTests(unittest.TestCase):
 
 	def test_lead_technical_sections_follow_job_item(self):
 		fields, order = self.load('lead')
+		self.assertEqual(fields['equipment_type']['options'].split('\n')[1:], ['Pressure Vessel', 'Reactor', 'Storage Tank',
+			'Skid Package', 'Piping', 'Heat Exchanger', 'Base Frame', 'API 650 Tank', 'DNV Skid', 'Other'])
+		self.assertEqual(order[order.index('equipment_section') + 1], 'equipment_type')
 		for name in ('equipment_section', 'technical_specs_section', 'requirements_section'):
 			self.assertEqual(fields[name]['depends_on'], 'eval:doc.custom_show_job_item')
 		self.assertEqual(order[order.index('custom_types') - 1], 'custom_column_break_lead_type')
