@@ -325,20 +325,18 @@ async function test(name, fn) { await fn(); assert.equal(pending.length,0,`${nam
 			assert.equal(frm.doc.enquiry_reference,'CRM-LEAD-1');
 		} finally {context.frappe.call=original;}
 	});
-	await test('bom grid: cutting columns fit the 10-unit grid and switch back',async()=>{
-		const docfields={description:{in_list_view:1,columns:3},item_code:{in_list_view:1,columns:3},qty:{in_list_view:1,columns:2},uom:{in_list_view:1,columns:1},
-			custom_part_description:{},custom_pieces:{},custom_length:{},custom_width:{}};
+	await test('bom grid: cutting columns replace the saved grid columns, within 10 units',async()=>{
+		const saved=[{fieldname:'item_code',columns:3},{fieldname:'description',columns:2},{fieldname:'qty',columns:2},{fieldname:'uom',columns:1}];
 		let resets=0;
-		const grid={get_docfield:f=>docfields[f],update_docfield_property:(f,p,v)=>{docfields[f][p]=v;},reset_grid:()=>{resets++;}};
-		const frm=form('BOM',{custom_cutting_list:1});frm.fields_dict={items:{grid}};
-		context.cint=v=>parseInt(v||0,10);
+		const grid={doctype:'BOM Item',fields_map:{},setup_user_defined_columns(){this.user_defined_columns=saved;},reset_grid(){resets++;this.setup_user_defined_columns();}};
+		const frm=form('BOM',{custom_cutting_list:1});frm.fields_dict={items:{grid}};grid.frm=frm;
+		context.frappe.meta={get_docfield:(dt,f)=>({fieldname:f})};
 		await handlers['BOM.refresh'].at(-1)(frm);
-		const shown=Object.entries(docfields).filter(([,d])=>d.in_list_view);
-		assert.equal(shown.reduce((sum,[,d])=>sum+(d.columns||0),0),10);
-		assert.equal(docfields.description.in_list_view,0);assert.equal(docfields.custom_pieces.in_list_view,1);
+		assert.equal(JSON.stringify(grid.user_defined_columns.map(c=>c.fieldname)),JSON.stringify(['item_code','custom_part_description','custom_pieces','custom_length','custom_width','qty','uom']));
+		assert.equal(grid.user_defined_columns.reduce((sum,c)=>sum+c.columns,0),10);
 		await handlers['BOM.refresh'].at(-1)(frm);assert.equal(resets,1,'no redraw when nothing changes');
 		frm.doc.custom_cutting_list=0;await handlers['BOM.custom_cutting_list'][0](frm);
-		assert.deepEqual([docfields.description.in_list_view,docfields.description.columns,docfields.custom_pieces.in_list_view],[1,3,0]);
+		assert.equal(grid.user_defined_columns,saved,'other Types keep the saved columns');
 	});
 	await test('bom cutting line: server weight sets unit weight and qty',async()=>{
 		const original=context.frappe.call;const calls=[];

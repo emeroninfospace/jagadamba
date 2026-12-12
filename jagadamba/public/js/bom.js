@@ -59,31 +59,25 @@ frappe.ui.form.on("BOM", {
 });
 
 function show_cutting_columns(frm) {
-	// The grid shows at most 10 column units: for a cutting list Item Description makes way for
-	// Part (2), Pieces, Length and Width (1 each), with Item Code 2, Qty 2 and UOM 1.
-	const CUTTING_COLUMNS = {
-		description: {in_list_view: 0}, item_code: {columns: 2}, custom_part_description: {in_list_view: 1, columns: 2},
-		custom_pieces: {in_list_view: 1, columns: 1}, custom_length: {in_list_view: 1, columns: 1},
-		custom_width: {in_list_view: 1, columns: 1}, qty: {columns: 2}, uom: {columns: 1},
-	};
 	const grid = frm.fields_dict.items && frm.fields_dict.items.grid;
-	if (!grid || !grid.update_docfield_property) return;
+	if (!grid || !grid.setup_user_defined_columns) return;
 	const show = !!frm.doc.custom_cutting_list;
-	if (grid.__jagadamba_cutting === show) return;
-	if (!grid.__jagadamba_defaults) {
-		// What ERPNext had, so a BOM switched to another Type gets its usual columns back.
-		grid.__jagadamba_defaults = Object.fromEntries(Object.keys(CUTTING_COLUMNS).map(field => {
-			const df = grid.get_docfield(field) || {};
-			return [field, {in_list_view: cint(df.in_list_view), columns: df.columns}];
-		}));
+	if (!grid.__jagadamba_columns) {
+		// The grid's columns come from each user's saved grid settings, falling back to the fields'
+		// in-list-view flags; for a cutting list both make way for these (10 column units at most).
+		const cutting = [["item_code", 2], ["custom_part_description", 2], ["custom_pieces", 1],
+			["custom_length", 1], ["custom_width", 1], ["qty", 2], ["uom", 1]];
+		const user_columns = grid.setup_user_defined_columns;
+		grid.setup_user_defined_columns = function () {
+			user_columns.call(this);
+			if (!this.frm || !this.frm.doc.custom_cutting_list) return;
+			this.user_defined_columns = cutting.map(([fieldname, columns]) => Object.assign({},
+				this.fields_map[fieldname] || frappe.meta.get_docfield(this.doctype, fieldname), {in_list_view: 1, columns}));
+		};
+		grid.__jagadamba_columns = {shown: false};
 	}
-	for (const [field, props] of Object.entries(CUTTING_COLUMNS)) {
-		for (const prop of Object.keys(props)) {
-			const value = show ? props[prop] : grid.__jagadamba_defaults[field][prop];
-			grid.update_docfield_property(field, prop, value);
-		}
-	}
-	grid.__jagadamba_cutting = show;
+	if (grid.__jagadamba_columns.shown === show) return;
+	grid.__jagadamba_columns.shown = show;
 	if (grid.reset_grid) grid.reset_grid();
 	else grid.refresh();
 }
