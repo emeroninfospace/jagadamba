@@ -1,5 +1,5 @@
 import frappe
-from frappe.utils import getdate, nowdate, add_days, add_months, flt
+from frappe.utils import add_days, add_months, flt, getdate, nowdate
 
 
 @frappe.whitelist()
@@ -43,7 +43,7 @@ def _resolve_period(period, date_from, date_to):
 		label = "Last Month"
 	elif period == "custom" and date_from and date_to:
 		start, end = getdate(date_from), getdate(date_to)
-		label = "{0} to {1}".format(start, end)
+		label = f"{start} to {end}"
 	else:
 		start, end, label = today.replace(day=1), today, "This Month"
 

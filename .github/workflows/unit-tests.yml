@@ -1,0 +1,32 @@
+name: Unit tests
+
+# Fast isolated tests (no bench or database): Python business rules and the desk form scripts.
+on:
+  pull_request:
+  push:
+    branches:
+      - develop
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unit-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 18
+      - name: Python
+        run: python -m unittest discover -s tests -v
+      - name: Form scripts
+        run: node tests/sales_flow.test.cjs

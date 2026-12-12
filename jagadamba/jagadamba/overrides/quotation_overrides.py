@@ -1,6 +1,7 @@
 import re
+
 import frappe
-from frappe.utils import today, get_fullname
+from frappe.utils import get_fullname, today
 
 from jagadamba.jagadamba.pricing import calculate_quotation_costing
 from jagadamba.jagadamba.type_settings import sync_type_settings
@@ -91,15 +92,15 @@ def _auto_set_revision_number(doc):
 
 def _next_revision(prev_rev):
 	match = re.search(r"\d+", prev_rev or "")
-	return "Rev {:02d}".format(int(match.group()) + 1) if match else "Rev 01"
+	return f"Rev {int(match.group()) + 1:02d}" if match else "Rev 01"
 
 
 def _append_revision_history(doc, auto=False, note=""):
 	rev = doc.revision_number or "Initial"
 	user = get_fullname(frappe.session.user)
 	status = getattr(doc, "quotation_workflow_status", None) or getattr(doc, "status", "") or ""
-	suffix = " | {}".format(note) if note else (" | Auto-logged on submit" if auto else "")
-	line = "{} | {} | {} | {}{}".format(rev, today(), user, status, suffix)
+	suffix = f" | {note}" if note else (" | Auto-logged on submit" if auto else "")
+	line = f"{rev} | {today()} | {user} | {status}{suffix}"
 
 	existing = doc.get("revision_history") or ""
 	new_value = (existing + "\n" + line).strip()

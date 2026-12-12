@@ -22,7 +22,7 @@ if importlib.util.find_spec("frappe") is None:
 	utils.strip_html = lambda text: __import__("re").sub(r"<[^>]*>", "", text or "")
 	frappe.get_cached_doc = Mock()
 	utils.today = lambda: "2026-10-12"
-	utils.getdate = utils.nowdate = utils.add_days = lambda *args, **kwargs: None
+	utils.getdate = utils.nowdate = utils.add_days = utils.add_months = utils.fmt_money = lambda *args, **kwargs: None
 	utils.get_fullname = lambda user: "Tester"
 	model = types.ModuleType("frappe.model")
 	naming = types.ModuleType("frappe.model.naming")
@@ -31,10 +31,10 @@ if importlib.util.find_spec("frappe") is None:
 	frappe.PermissionError = PermissionError
 	sys.modules.update({"frappe": frappe, "frappe.utils": utils, "frappe.model": model, "frappe.model.naming": naming})
 
-from jagadamba.jagadamba.pricing import calculate_oil_gas_pricing
+from jagadamba.jagadamba.overrides import opportunity_overrides as opportunity
 from jagadamba.jagadamba.overrides import quotation_overrides as quotation
 from jagadamba.jagadamba.overrides import sales_order_overrides as sales_order
-from jagadamba.jagadamba.overrides import opportunity_overrides as opportunity
+from jagadamba.jagadamba.pricing import calculate_oil_gas_pricing
 
 
 class Doc(dict):
@@ -332,7 +332,8 @@ class LayoutTests(unittest.TestCase):
 		breaks = ['column_break_1', 'col_break123', 'custom_column_break_lead_type', 'enquiry_details_section']
 		columns, start = [], 0
 		for name in breaks:
-			columns.append(order[start:order.index(name)]); start = order.index(name) + 1
+			columns.append(order[start:order.index(name)])
+			start = order.index(name) + 1
 		self.assertEqual(columns[0][-5:], ['custom_customers', 'first_name', 'middle_name', 'last_name', 'lead_name'])
 		self.assertEqual(columns[1][:3], ['company', 'lead_owner', 'source'])
 		self.assertEqual(columns[2][:3], ['status', 'type', 'request_type'])
@@ -649,7 +650,8 @@ class ItemCodeTests(unittest.TestCase):
 		ups = [("HR/CR SHEET & PLATE", "(RM) Raw Material"), ("TOOLS, MACHINING", "(BO) Bought-out"), ("FASTENERS", "(BO) Bought-out")]
 		self.api._dict = getattr(self.api, "_dict", None) or Doc
 		with patch.object(self.api, "get_all", create=True, side_effect=lambda dt, filters, fields, as_list=False: ups if as_list else subs):
-			q = lambda level, parent=None, txt="": self.module.classification_query("Item Group", txt, "name", 0, 20, {"level": level, "parent": parent})
+			def q(level, parent=None, txt=""):
+				return self.module.classification_query("Item Group", txt, "name", 0, 20, {"level": level, "parent": parent})
 			self.assertEqual(q("category"), [["(BO) Bought-out"], ["(RM) Raw Material"]])
 			self.assertEqual(q("group", "(BO) Bought-out"), [["FASTENERS"], ["TOOLS, MACHINING"]])
 			self.assertEqual(q("sub_group", "FASTENERS"), [["NUT"]])
@@ -739,8 +741,7 @@ class BomCuttingScopeTests(unittest.TestCase):
 	def test_setup_ticks_trailers_and_removes_vehicle_type_once(self):
 		from jagadamba.patches import setup_estimation
 		api = setup_estimation.frappe
-		exists = lambda dt, name: dt in ("Type", "Custom Field")
-		with patch.object(api.db, "exists", side_effect=exists), patch.object(api.db, "set_value") as write, \
+		with patch.object(api.db, "exists", side_effect=lambda dt, name: dt in ("Type", "Custom Field")), patch.object(api.db, "set_value") as write, \
 			patch.object(api.db, "sql") as sql, patch.object(api, "delete_doc", create=True) as delete, \
 			patch.object(api, "clear_cache", create=True), patch.object(api, "clear_document_cache", create=True), \
 			patch.object(api, "get_doc", return_value=Mock()) as log:
@@ -749,6 +750,61 @@ class BomCuttingScopeTests(unittest.TestCase):
 		self.assertIn("custom_cutting_list", sql.call_args.args[0])
 		delete.assert_called_once_with("Custom Field", "BOM-custom_vehicle_type", ignore_permissions=True, force=True)
 		log.assert_called_once_with({"doctype": "Patch Log", "patch": setup_estimation.BOM_CUTTING_LIST_MARKER})
+
+
+class DashboardQueryTests(unittest.TestCase):
+	def test_project_pipeline_uses_a_fixed_number_of_queries(self):
+		from jagadamba.jagadamba import api
+		projects = [Doc(name=f"P{i}", project_name=f"Project {i}", customer="C", status="Open") for i in range(3)]
+		tables = {
+			"Sales Order": [Doc(project="P0", name="SO-1", custom_quotation="Q-1", custom_types="Trailers"),
+				Doc(project="P0", name="SO-0", custom_quotation=None, custom_types="Trailers"),
+				Doc(project="P1", name="SO-2", custom_quotation=None, custom_types="Oil & Gas")],
+			"Order Confirmation Sheet": [Doc(project="P0", name="OCS-1")],
+			"BOM": [Doc(project="P0", name="BOM-1", docstatus=1)],
+			"Work Order": [Doc(project="P0", name="WO-1", status="In Process", produced_qty=1, qty=4)],
+		}
+		def get_all(doctype, filters=None, fields=None, order_by=None, as_list=False, **kw):
+			if doctype == "Quotation":
+				return [("Q-1", "FLATBED-40")]
+			return tables[doctype]
+		with patch.object(api.frappe.db, "get_all", create=True, return_value=projects), \
+			patch.object(api.frappe.db, "table_exists", create=True, return_value=True), \
+			patch.object(api.frappe, "get_all", create=True, side_effect=get_all) as calls:
+			rows = api.get_project_pipeline()
+			trailers = api.get_project_pipeline(type="Trailers")
+		self.assertEqual(calls.call_count, 10, "five lookups per call, not per project")
+		self.assertEqual([r["stage"] for r in rows], ["Production", "Sales Order", "Lead / Quotation"])
+		self.assertEqual((rows[0]["sales_order"], rows[0]["vehicle_type"], rows[0]["bom_status"], rows[0]["wo_percent"]),
+			("SO-1", "FLATBED-40", "Submitted", 25.0))
+		self.assertEqual([r["project"] for r in trailers], ["P0"])
+
+	def test_bank_balances_in_one_query(self):
+		from jagadamba.jagadamba import accounting_dashboard as dash
+		accounts = [Doc(name="Bank A", account_name="Bank A", account_type="Bank"),
+			Doc(name="Cash", account_name="Cash", account_type="Cash")]
+		with patch.object(dash.frappe.db, "get_all", create=True, return_value=accounts), \
+			patch.object(dash.frappe.db, "sql", return_value=[("Cash", 900)]) as sql:
+			rows = dash.get_bank_cash_accounts("Jagadamba")
+		sql.assert_called_once()
+		self.assertEqual([(r["account"], r["balance"]) for r in rows], [("Cash", 900), ("Bank A", 0)])
+
+
+class ProjectTypeTests(unittest.TestCase):
+	def test_empty_type_fields_come_from_sales_order(self):
+		from jagadamba.jagadamba import utils
+		doc = Doc(sales_order="SO-1", custom_types="Trailers")
+		source = Doc(custom_types="Oil & Gas", custom_vehicle_type="FLATBED", oil_gas_item=None)
+		with patch.object(utils.frappe.db, "get_value", return_value=source):
+			utils.fill_type_from_sales_order(doc)
+		self.assertEqual((doc.custom_types, doc.custom_vehicle_type, doc.oil_gas_item), ("Trailers", "FLATBED", None))
+
+	def test_complete_project_does_not_query(self):
+		from jagadamba.jagadamba import utils
+		doc = Doc(sales_order="SO-1", custom_types="T", custom_vehicle_type="V", oil_gas_item="J")
+		with patch.object(utils.frappe.db, "get_value") as lookup:
+			utils.fill_type_from_sales_order(doc)
+		lookup.assert_not_called()
 
 
 class Bom(Doc):

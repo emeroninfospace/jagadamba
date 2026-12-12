@@ -1,7 +1,9 @@
 import json
+
 import frappe
 from frappe import _
-from frappe.utils import flt, today, getdate, nowdate, add_days
+from frappe.utils import add_days, flt, getdate, nowdate, today
+
 
 @frappe.whitelist()
 def create_drawing(project):
@@ -349,7 +351,7 @@ def _resolve_period(period, date_from, date_to):
         label = "Last Month"
     elif period == "custom" and date_from and date_to:
         start, end = getdate(date_from), getdate(date_to)
-        label = "{0} to {1}".format(start, end)
+        label = f"{start} to {end}"
     else:
         start, end, label = today.replace(day=1), today, "This Month"
     return {"start": start, "end": end, "label": label}
@@ -399,7 +401,7 @@ def get_pipeline_summary(project=None, type=None, company=None):
 def get_vehicle_type_summary(company=None):
     company_condition = "AND so.company = %(company)s" if company else ""
     return frappe.db.sql(
-        """
+        f"""
         SELECT
             IFNULL(so.custom_types, 'Unassigned') AS type_name,
             COUNT(so.name) AS count
@@ -410,7 +412,7 @@ def get_vehicle_type_summary(company=None):
         {company_condition}
         GROUP BY so.custom_types
         ORDER BY count DESC
-        """.format(company_condition=company_condition),
+        """,
         {"company": company} if company else {},
         as_dict=True,
     )
@@ -540,68 +542,71 @@ def get_overdue_job_cards(project=None, company=None):
     )
 
 
+def _latest_by_project(doctype, projects, fields, filters):
+	"""{project: latest row} for many projects in one query (newest first, as get_value picks)."""
+	if not projects or not frappe.db.table_exists(doctype):
+		return {}
+	rows = frappe.get_all(doctype, filters={"project": ["in", projects], **filters},
+		fields=["project", *fields], order_by="modified desc")
+	latest = {}
+	for row in rows:
+		latest.setdefault(row.project, row)
+	return latest
+
+
 def get_project_pipeline(type=None, company=None):
-    proj_filters = {"status": ["!=", "Cancelled"]}
-    if company:
-        proj_filters["company"] = company
-    projects = frappe.db.get_all(
-        "Project",
-        filters=proj_filters,
-        fields=["name", "project_name", "customer", "status"],
-        order_by="creation desc",
-        limit_page_length=100,
-    )
+	proj_filters = {"status": ["!=", "Cancelled"]}
+	if company:
+		proj_filters["company"] = company
+	projects = frappe.db.get_all(
+		"Project",
+		filters=proj_filters,
+		fields=["name", "project_name", "customer", "status"],
+		order_by="creation desc",
+		limit_page_length=100,
+	)
 
-    result = []
-    for p in projects:
-        so = frappe.db.get_value(
-            "Sales Order",
-            {"project": p.name, "docstatus": 1},
-            ["name", "custom_quotation", "custom_types"],
-        )
+	# A handful of queries for all projects instead of five per project.
+	names = [p.name for p in projects]
+	orders = _latest_by_project("Sales Order", names, ["name", "custom_quotation", "custom_types"], {"docstatus": 1})
+	quotations = {order.custom_quotation for order in orders.values() if order.custom_quotation}
+	vehicle_types = dict(frappe.get_all("Quotation", filters={"name": ["in", list(quotations)]},
+		fields=["name", "custom_vehicle_type"], as_list=True)) if quotations else {}
+	sheets = _latest_by_project("Order Confirmation Sheet", names, ["name"], {"docstatus": ["!=", 2]})
+	boms = _latest_by_project("BOM", names, ["name", "docstatus"], {"docstatus": ["!=", 2]})
+	work_orders = _latest_by_project("Work Order", names, ["name", "status", "produced_qty", "qty"], {"docstatus": 1})
 
-        type_name    = so[2] if so else None
-        vehicle_type = None
+	result = []
+	for p in projects:
+		so = orders.get(p.name)
+		type_name = so.custom_types if so else None
+		if type and type_name != type:
+			continue
+		ocs = sheets.get(p.name)
+		bom = boms.get(p.name)
+		wo = work_orders.get(p.name)
 
-        if type and type_name != type:
-            continue
+		# The furthest step reached decides the stage.
+		stage = next(label for reached, label in (
+			(wo and wo.status in ("Completed", "Closed"), "Completed"), (wo, "Production"), (bom, "Design"),
+			(ocs, "Order Confirmation"), (so, "Sales Order"), (True, "Lead / Quotation")) if reached)
 
-        if so and so[1]:
-            vehicle_type = frappe.db.get_value("Quotation", so[1], "custom_vehicle_type")
-
-        ocs = None
-        if frappe.db.table_exists("Order Confirmation Sheet"):
-            ocs = frappe.db.get_value("Order Confirmation Sheet", {"project": p.name, "docstatus": ["!=", 2]}, "name")
-
-        bom = frappe.db.get_value("BOM", {"project": p.name, "docstatus": ["!=", 2]}, ["name", "docstatus"])
-
-        wo = None
-        if frappe.db.table_exists("Work Order"):
-            wo = frappe.db.get_value("Work Order", {"project": p.name, "docstatus": 1}, ["name", "status", "produced_qty", "qty"])
-
-        stage = "Lead / Quotation"
-        if so:       stage = "Sales Order"
-        if ocs:      stage = "Order Confirmation"
-        if bom:      stage = "Design"
-        if wo:       stage = "Production"
-        if wo and wo[1] in ("Completed", "Closed"): stage = "Completed"
-
-        result.append({
-            "project":          p.name,
-            "project_name":     p.project_name,
-            "customer":         p.customer,
-            "type_name":        type_name,
-            "sales_order":      so[0] if so else None,
-            "vehicle_type":     vehicle_type,
-            "ocs":              ocs,
-            "bom":              bom[0] if bom else None,
-            "bom_status":       ("Submitted" if bom[1] == 1 else "Draft") if bom else None,
-            "work_order":       wo[0] if wo else None,
-            "wo_status":        wo[1] if wo else None,
-            "wo_percent":       round((flt(wo[2]) / flt(wo[3]) * 100), 1) if wo and wo[3] else 0,
-            "stage":            stage,
-        })
-    return result
+		result.append({
+			"project":          p.name,
+			"project_name":     p.project_name,
+			"customer":         p.customer,
+			"type_name":        type_name,
+			"sales_order":      so.name if so else None,
+			"vehicle_type":     vehicle_types.get(so.custom_quotation) if so and so.custom_quotation else None,
+			"ocs":              ocs.name if ocs else None,
+			"bom":              bom.name if bom else None,
+			"bom_status":       ("Submitted" if bom.docstatus == 1 else "Draft") if bom else None,
+			"work_order":       wo.name if wo else None,
+			"wo_status":        wo.status if wo else None,
+			"wo_percent":       round((flt(wo.produced_qty) / flt(wo.qty) * 100), 1) if wo and wo.qty else 0,
+			"stage":            stage,
+		})
+	return result
 
 
 def get_operation_load(project=None):

@@ -1,5 +1,5 @@
 import frappe
-from frappe.utils import getdate, nowdate, add_days, add_months, flt, fmt_money
+from frappe.utils import add_days, add_months, flt, fmt_money, getdate, nowdate
 
 
 @frappe.whitelist()
@@ -44,7 +44,7 @@ def _resolve_acct_period(period, date_from, date_to):
 		label = "Last Month"
 	elif period == "custom" and date_from and date_to:
 		start, end = getdate(date_from), getdate(date_to)
-		label = "{0} to {1}".format(start, end)
+		label = f"{start} to {end}"
 	else:
 		start, end, label = today.replace(day=1), today, "This Month"
 
@@ -52,12 +52,6 @@ def _resolve_acct_period(period, date_from, date_to):
 
 
 def get_kpis(company, date_range):
-	filters_gl = {
-		"company": company,
-		"is_cancelled": 0,
-		"posting_date": ["between", [date_range["start"], date_range["end"]]],
-	}
-
 	revenue = frappe.db.sql(
 		"""
 		SELECT IFNULL(SUM(gle.credit - gle.debit), 0)
@@ -220,11 +214,11 @@ def get_income_by_category(company, date_range, limit=6):
 def get_aging(doctype, company):
 	today = getdate(nowdate())
 	rows = frappe.db.sql(
-		"""
+		f"""
 		SELECT name, due_date, outstanding_amount
 		FROM `tab{doctype}`
 		WHERE company = %s AND docstatus = 1 AND outstanding_amount > 0
-		""".format(doctype=doctype),
+		""",
 		(company,),
 		as_dict=True,
 	)
@@ -284,15 +278,18 @@ def get_bank_cash_accounts(company):
 		filters={"company": company, "account_type": ["in", ["Bank", "Cash"]], "is_group": 0},
 		fields=["name", "account_name", "account_type"],
 	)
+	# One grouped query for every account's balance.
+	balances = dict(frappe.db.sql(
+		"""
+		SELECT account, IFNULL(SUM(debit - credit), 0) FROM `tabGL Entry`
+		WHERE account IN %s AND is_cancelled = 0
+		GROUP BY account
+		""",
+		(tuple(a.name for a in accounts),),
+	)) if accounts else {}
 	result = []
 	for a in accounts:
-		balance = frappe.db.sql(
-			"""
-			SELECT IFNULL(SUM(debit - credit), 0) FROM `tabGL Entry`
-			WHERE account = %s AND is_cancelled = 0
-			""",
-			(a.name,),
-		)[0][0] or 0
+		balance = balances.get(a.name) or 0
 		result.append(
 			{
 				"account": a.name,

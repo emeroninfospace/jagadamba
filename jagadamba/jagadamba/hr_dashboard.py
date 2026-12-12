@@ -1,5 +1,5 @@
 import frappe
-from frappe.utils import getdate, nowdate, add_days, flt
+from frappe.utils import add_days, flt, getdate, nowdate
 
 
 @frappe.whitelist()
@@ -32,7 +32,7 @@ def search_employees(txt=""):
 		ORDER BY employee_name ASC
 		LIMIT 20
 		""",
-		{"txt": "%{0}%".format(txt)},
+		{"txt": f"%{txt}%"},
 		as_dict=True,
 	)
 
@@ -84,7 +84,7 @@ def get_net_pay_distribution(company, start, end, employee=None):
 	if employee:
 		conditions.append("(ss.employee = %(employee)s OR ss.employee_name LIKE %(employee_like)s)")
 		params["employee"] = employee
-		params["employee_like"] = "%{0}%".format(employee)
+		params["employee_like"] = f"%{employee}%"
 
 	rows = frappe.db.sql(
 		"""

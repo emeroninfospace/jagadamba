@@ -78,3 +78,5 @@ The desk scripts (`desk.js`, `sales_flow.js`) load through `jagadamba.bundle.js`
 python -m unittest discover -s tests -v
 node tests/sales_flow.test.cjs
 ```
+
+The **Unit tests** GitHub workflow runs both on every pull request, without a bench or database.

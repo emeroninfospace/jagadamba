@@ -246,6 +246,10 @@ async function test(name, fn) { await fn(); assert.equal(pending.length,0,`${nam
 		const card=form('Job Card',{work_order:'WO1',custom_types:'Trailers'});
 		const change=handlers['Job Card.work_order'][0](card);
 		resolveNext({custom_types:'Oil & Gas',oil_gas_item:'PUMP'});await change;assert.equal(card.doc.custom_types,'Oil & Gas');
+		const project=form('Project',{sales_order:'SO-9'},false);
+		const filled=handlers['Project.sales_order'][0](project);
+		assert.equal(pending[0].args[0],'Sales Order');resolveNext({custom_types:'Trailers',custom_vehicle_type:'FLATBED'});await filled;
+		assert.equal(project.doc.custom_vehicle_type,'FLATBED');assert.equal(typeof project.save,'undefined','filled without saving');
 		const submitted=form('Sales Invoice',{project:'P1',docstatus:1});
 		await handlers['Sales Invoice.refresh'][0](submitted);assert.equal(submitted.writes.length,0);
 	});

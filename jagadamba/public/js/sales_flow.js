@@ -157,6 +157,7 @@
 
 	// [link field, source doctype] in priority order: the first link that is set is the source.
 	const TYPE_SOURCES = {
+		"Project": [["sales_order", "Sales Order"]],
 		"Work Order": [["project", "Project"]],
 		"Job Card": [["work_order", "Work Order"]],
 		"Material Request": [["work_order", "Work Order"]],

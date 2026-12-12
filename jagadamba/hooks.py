@@ -93,7 +93,10 @@ doc_events = {
         ],
     },
     "Project": {
-        "validate": "jagadamba.jagadamba.utils.set_cost_center_from_type",
+        "validate": [
+            "jagadamba.jagadamba.utils.fill_type_from_sales_order",
+            "jagadamba.jagadamba.utils.set_cost_center_from_type",
+        ],
     },
     "Material Request": {
         "validate": "jagadamba.jagadamba.utils.set_cost_center_from_type",

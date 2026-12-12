@@ -87,7 +87,7 @@ def get_wbs_totals(project_names):
 		return {}
 
 	rows = frappe.db.sql(
-		"""
+		f"""
 		SELECT
 			pb.project,
 			IFNULL(SUM(w.budget_amount), 0) AS wbs_budget_total,
@@ -96,10 +96,10 @@ def get_wbs_totals(project_names):
 		JOIN `tabProject Budget` pb ON pb.name = w.parent
 		WHERE w.parenttype = 'Project Budget'
 			AND w.parentfield = 'wbs_items'
-			AND {pb_cond}
+			AND {PB_DOCSTATUS_COND}
 			AND pb.project IN %(projects)s
 		GROUP BY pb.project
-		""".format(pb_cond=PB_DOCSTATUS_COND),
+		""",
 		{"projects": tuple(project_names)},
 		as_dict=True,
 	)
@@ -257,14 +257,14 @@ def get_project_detail(project):
 	proj["vehicle_type"] = _get_vehicle_type(proj.sales_order)
 
 	proj["wbs_lines"] = frappe.db.sql(
-		"""
+		f"""
 		SELECT w.name AS wbs_row, w.parent AS project_budget, w.wbs_element,
 			w.description, IFNULL(w.budget_amount, 0) AS budget_amount
 		FROM `tabProject Budget WBS` w
 		JOIN `tabProject Budget` pb ON pb.name = w.parent
-		WHERE w.parenttype = 'Project Budget' AND {pb_cond} AND pb.project = %s
+		WHERE w.parenttype = 'Project Budget' AND {PB_DOCSTATUS_COND} AND pb.project = %s
 		ORDER BY w.parent, w.idx
-		""".format(pb_cond=PB_DOCSTATUS_COND),
+		""",
 		(project,),
 		as_dict=True,
 	)
