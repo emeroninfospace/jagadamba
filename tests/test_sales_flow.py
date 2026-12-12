@@ -316,7 +316,18 @@ class LayoutTests(unittest.TestCase):
 		fields, order = self.load('lead')
 		for name in ('equipment_section', 'technical_specs_section', 'requirements_section'):
 			self.assertEqual(fields[name]['depends_on'], 'eval:doc.custom_show_job_item')
-		self.assertEqual(order[order.index('custom_types') - 1], 'col_break123')
+		self.assertEqual(order[order.index('custom_types') - 1], 'custom_column_break_lead_type')
+		breaks = ['column_break_1', 'col_break123', 'custom_column_break_lead_type', 'enquiry_details_section']
+		columns, start = [], 0
+		for name in breaks:
+			columns.append(order[start:order.index(name)]); start = order.index(name) + 1
+		self.assertEqual(columns[0][-4:], ['first_name', 'middle_name', 'last_name', 'lead_name'])
+		self.assertEqual(columns[1][:4], ['custom_customers', 'company', 'lead_owner', 'source'])
+		self.assertEqual(columns[2][:3], ['status', 'type', 'request_type'])
+		self.assertEqual([f for f in columns[3] if not f.startswith(('custom_show', 'custom_enable', 'custom_finished'))],
+			['custom_types', 'custom_vehicle_type', 'oil_gas_item'])
+		for field in fields.values():
+			self.assertIn(field['insert_after'], order, field['fieldname'])
 		self.assertEqual(order[order.index('oil_gas_item') - 1], 'custom_vehicle_type')
 
 
