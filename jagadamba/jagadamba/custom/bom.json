@@ -191,6 +191,44 @@
    "translatable": 0,
    "unique": 0,
    "width": null
+  },
+  {
+   "dt": "BOM",
+   "name": "BOM-custom_drawing",
+   "doctype": "Custom Field",
+   "insert_after": "oil_gas_item",
+   "fieldname": "custom_drawing",
+   "label": "Drawing",
+   "fieldtype": "Link",
+   "modified": "2026-12-12 15:00:00",
+   "options": "Documents"
+  },
+  {
+   "dt": "BOM",
+   "name": "BOM-custom_drawing_no",
+   "doctype": "Custom Field",
+   "insert_after": "custom_drawing",
+   "fieldname": "custom_drawing_no",
+   "label": "Drawing No.",
+   "fieldtype": "Data",
+   "modified": "2026-12-12 15:00:00",
+   "fetch_from": "custom_drawing.drawing_no",
+   "fetch_if_empty": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "dt": "BOM",
+   "name": "BOM-custom_total_weight",
+   "doctype": "Custom Field",
+   "insert_after": "custom_drawing_no",
+   "fieldname": "custom_total_weight",
+   "label": "Total Weight (kg)",
+   "fieldtype": "Float",
+   "modified": "2026-12-12 15:00:00",
+   "read_only": 1,
+   "precision": "3",
+   "no_copy": 1,
+   "description": "Sum of the lines in weight UOMs (Kg, Tonne)."
   }
  ],
  "property_setters": [

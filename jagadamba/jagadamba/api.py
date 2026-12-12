@@ -158,13 +158,25 @@ def create_material_request_from_bom(bom):
 		mr.custom_vehicle_type = proj.get("custom_vehicle_type") or ""
 		mr.oil_gas_item = proj.get("oil_gas_item") or ""
 
-	for item in bom_doc.items:
-		uom = item.uom or item.stock_uom
+	# Exploded items are the raw materials of every sub-assembly level, in stock UOM; a cutting
+	# list repeats an item on many lines, so request each item once with its total.
+	totals = {}
+	for item in bom_doc.get("exploded_items") or []:
+		line = totals.setdefault(item.item_code, {"item": item, "qty": 0})
+		line["qty"] += flt(item.stock_qty)
+	if not totals:
+		for item in bom_doc.items:
+			line = totals.setdefault((item.item_code, item.uom or item.stock_uom), {"item": item, "qty": 0})
+			line["qty"] += flt(item.qty)
+
+	for line in totals.values():
+		item = line["item"]
+		uom = item.get("uom") or item.stock_uom
 		mr.append("items", {
 			"item_code": item.item_code,
 			"item_name": item.item_name,
 			"description": item.description or item.item_name,
-			"qty": item.qty,
+			"qty": line["qty"],
 			"uom": uom,
 			"stock_uom": item.stock_uom or uom,
 			"schedule_date": today(),

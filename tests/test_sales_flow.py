@@ -22,6 +22,7 @@ if importlib.util.find_spec("frappe") is None:
 	utils.strip_html = lambda text: __import__("re").sub(r"<[^>]*>", "", text or "")
 	frappe.get_cached_doc = Mock()
 	utils.today = lambda: "2026-10-12"
+	utils.getdate = utils.nowdate = utils.add_days = lambda *args, **kwargs: None
 	utils.get_fullname = lambda user: "Tester"
 	model = types.ModuleType("frappe.model")
 	naming = types.ModuleType("frappe.model.naming")
@@ -668,6 +669,77 @@ class ItemCodeTests(unittest.TestCase):
 				self.assertIn(entry["parent"], prefixes)
 		self.assertIn({"prefix": "404060", "description": "(A.P.I.) SCHEDULE TUBE/PIPE", "parent": "4040"}, entries)
 		self.assertIn({"prefix": "105010", "description": "(FG-TR-FB) FLAT BED TRAILER", "parent": "1050"}, entries)
+
+
+class BomCuttingTests(unittest.TestCase):
+	"""Figures from the client's OCS-2026-027D car carrier cutting list."""
+	def setUp(self):
+		from jagadamba.jagadamba import bom_cutting
+		self.module = bom_cutting
+		self.items = {"UB406": Doc(name="UB406", custom_unit_weight=67, custom_size_t=0),
+			"PLATE12": Doc(name="PLATE12", custom_unit_weight=0, custom_size_t=12),
+			"AXLE": Doc(name="AXLE", custom_unit_weight=0, custom_size_t=0)}
+
+	def test_section_weight_is_length_times_kg_per_metre(self):
+		self.assertAlmostEqual(self.module.unit_weight(11971, 0, 0, 67), 802.057)
+
+	def test_plate_weight_uses_item_thickness_when_line_has_none(self):
+		weight, qty = self.module.line_quantity(self.items["PLATE12"], "Kg", 1500, 1109, 0, 1, 0)
+		self.assertAlmostEqual(weight, 156.7017, places=3)
+		self.assertAlmostEqual(qty, 156.7017, places=3)
+
+	def test_count_uom_quantity_is_pieces(self):
+		self.assertEqual(self.module.line_quantity(self.items["AXLE"], "Nos", 0, 0, 0, 9, 0), (0, 9))
+
+	def test_typed_weight_without_dimensions_and_tonne(self):
+		weight, qty = self.module.line_quantity(self.items["AXLE"], "Tonne", 0, 0, 0, 4, 2.5)
+		self.assertEqual(weight, 2.5)
+		self.assertAlmostEqual(qty, 0.01)
+
+	def test_weight_uom_without_any_weight_keeps_typed_qty(self):
+		self.assertEqual(self.module.line_quantity(self.items["AXLE"], "Kg", 0, 0, 0, 4, 0), (0, None))
+		self.assertIsNone(self.module.line_quantity(self.items["UB406"], "Kg", 2000, 0, 0, 0, 0))
+
+	def test_bom_save_sets_lines_and_total_weight(self):
+		rows = [Doc(item_code="UB406", uom="Kg", custom_pieces=2, custom_length=11971, qty=1),
+			Doc(item_code="PLATE12", uom="Kg", custom_pieces=1, custom_length=1500, custom_width=1109, qty=1),
+			Doc(item_code="AXLE", uom="Set", custom_pieces=1, qty=5),
+			Doc(item_code="AXLE", uom="Kg", qty=3)]
+		doc = Doc(items=rows)
+		with patch.object(self.module.frappe, "get_all", create=True, return_value=list(self.items.values())):
+			self.module.apply_cutting_list(doc)
+		self.assertEqual([r.qty for r in rows], [1604.11, 156.7, 1, 3])
+		self.assertEqual(rows[0].custom_unit_weight, 802.057)
+		self.assertEqual(doc.custom_total_weight, 1763.81)
+
+
+class Bom(Doc):
+	items = property(lambda self: self["items"])
+
+
+class MaterialRequestFromBomTests(unittest.TestCase):
+	def run_request(self, bom):
+		from jagadamba.jagadamba import api
+		mr = Doc(items=[])
+		mr.append = lambda table, row: mr[table].append(row)
+		with patch.object(api.frappe, "get_doc", return_value=bom), \
+			patch.object(api.frappe, "new_doc", create=True, return_value=mr):
+			api.create_material_request_from_bom("BOM-0001")
+		return mr["items"]
+
+	def test_requests_exploded_raw_materials_once_per_item(self):
+		bom = Bom(company="Jagadamba", project=None, items=[Doc(item_code="SFG-CHASSIS")], exploded_items=[
+			Doc(item_code="UB406", item_name="UB 406", description="", stock_qty=1604.11, stock_uom="Kg"),
+			Doc(item_code="UB406", item_name="UB 406", description="", stock_qty=315.57, stock_uom="Kg"),
+			Doc(item_code="AXLE", item_name="Axle", description="", stock_qty=1, stock_uom="Set")])
+		lines = self.run_request(bom)
+		self.assertEqual([(l["item_code"], round(l["qty"], 2), l["uom"]) for l in lines], [("UB406", 1919.68, "Kg"), ("AXLE", 1, "Set")])
+
+	def test_without_exploded_items_lines_are_summed_per_item_and_uom(self):
+		bom = Bom(company="Jagadamba", project=None, exploded_items=[], items=[
+			Doc(item_code="IPE100", item_name="IPE", description="", qty=223.16, uom="Kg", stock_uom="Kg"),
+			Doc(item_code="IPE100", item_name="IPE", description="", qty=15.39, uom="Kg", stock_uom="Kg")])
+		self.assertEqual([(l["item_code"], round(l["qty"], 2)) for l in self.run_request(bom)], [("IPE100", 238.55)])
 
 
 if __name__ == "__main__":

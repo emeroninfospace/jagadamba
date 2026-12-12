@@ -20,7 +20,7 @@ const context = vm.createContext({console, Promise, WeakMap, Map, Set, setImmedi
 		}}},
 	},
 });
-for (const file of ['sales_flow', 'lead', 'opportunity', 'quotation', 'sales_order', 'prospect', 'purchase_order', 'item']) {
+for (const file of ['sales_flow', 'lead', 'opportunity', 'quotation', 'sales_order', 'prospect', 'purchase_order', 'item', 'bom']) {
 	vm.runInContext(fs.readFileSync(`jagadamba/public/js/${file}.js`, 'utf8'), context);
 }
 function form(doctype, data, isNew=true) {
@@ -319,6 +319,21 @@ async function test(name, fn) { await fn(); assert.equal(pending.length,0,`${nam
 			await new Promise(r=>setImmediate(r));resolveNext({custom_customers:'Acme LLC'});await task;
 			assert.equal(frm.doc.quotation_to,'Customer');assert.equal(frm.doc.party_name,'Acme LLC');
 			assert.equal(frm.doc.enquiry_reference,'CRM-LEAD-1');
+		} finally {context.frappe.call=original;}
+	});
+	await test('bom cutting line: server weight sets unit weight and qty',async()=>{
+		const original=context.frappe.call;const calls=[];
+		context.frappe.call=async({method,args})=>{calls.push([method,args]);return {message:{unit_weight:802.057,qty:1604.114}};};
+		const row={doctype:'BOM Item',name:'b1',item_code:'UB406',uom:'Kg',custom_pieces:2,custom_length:11971,qty:1};
+		context.locals={'BOM Item':{b1:row}};
+		context.frappe.model={set_value:async(cdt,cdn,field,value)=>{context.locals[cdt][cdn][field]=value;}};
+		try {
+			const frm=form('BOM',{items:[row]});
+			await handlers['BOM Item.custom_length'][0](frm,'BOM Item','b1');
+			assert.equal(calls[0][0],'jagadamba.jagadamba.bom_cutting.get_line_quantity');
+			assert.equal(calls[0][1].pieces,2);assert.equal(row.custom_unit_weight,802.057);assert.equal(row.qty,1604.11);
+			const lines=calls.length;row.custom_pieces=0;await handlers['BOM Item.custom_pieces'][0](frm,'BOM Item','b1');
+			assert.equal(calls.length,lines,'no pieces, no lookup');
 		} finally {context.frappe.call=original;}
 	});
 	console.log(`PASS: ${passed} sales-flow regression cases`);

@@ -1,0 +1,109 @@
+{
+ "custom_fields": [
+  {
+   "dt": "BOM Item",
+   "name": "BOM Item-custom_cutting_section",
+   "doctype": "Custom Field",
+   "insert_after": "description",
+   "fieldname": "custom_cutting_section",
+   "label": "Cutting Details",
+   "fieldtype": "Section Break",
+   "modified": "2026-12-12 15:00:00",
+   "collapsible": 0
+  },
+  {
+   "dt": "BOM Item",
+   "name": "BOM Item-custom_part_description",
+   "doctype": "Custom Field",
+   "insert_after": "custom_cutting_section",
+   "fieldname": "custom_part_description",
+   "label": "Part",
+   "fieldtype": "Data",
+   "modified": "2026-12-12 15:00:00",
+   "in_list_view": 1,
+   "columns": 2,
+   "description": "Part as on the drawing, e.g. MAIN CENTER BEAM."
+  },
+  {
+   "dt": "BOM Item",
+   "name": "BOM Item-custom_pieces",
+   "doctype": "Custom Field",
+   "insert_after": "custom_part_description",
+   "fieldname": "custom_pieces",
+   "label": "Pieces",
+   "fieldtype": "Float",
+   "modified": "2026-12-12 15:00:00",
+   "in_list_view": 1,
+   "columns": 1,
+   "non_negative": 1,
+   "description": "Number of pieces. Qty becomes Pieces x Unit Weight (weight UOMs) or Pieces (count UOMs)."
+  },
+  {
+   "dt": "BOM Item",
+   "name": "BOM Item-custom_cutting_column",
+   "doctype": "Custom Field",
+   "insert_after": "custom_pieces",
+   "fieldname": "custom_cutting_column",
+   "label": "",
+   "fieldtype": "Column Break",
+   "modified": "2026-12-12 15:00:00"
+  },
+  {
+   "dt": "BOM Item",
+   "name": "BOM Item-custom_length",
+   "doctype": "Custom Field",
+   "insert_after": "custom_cutting_column",
+   "fieldname": "custom_length",
+   "label": "Length (mm)",
+   "fieldtype": "Float",
+   "modified": "2026-12-12 15:00:00",
+   "in_list_view": 1,
+   "columns": 1,
+   "non_negative": 1
+  },
+  {
+   "dt": "BOM Item",
+   "name": "BOM Item-custom_width",
+   "doctype": "Custom Field",
+   "insert_after": "custom_length",
+   "fieldname": "custom_width",
+   "label": "Width (mm)",
+   "fieldtype": "Float",
+   "modified": "2026-12-12 15:00:00",
+   "in_list_view": 1,
+   "columns": 1,
+   "non_negative": 1,
+   "description": "Plates and sheets only."
+  },
+  {
+   "dt": "BOM Item",
+   "name": "BOM Item-custom_thickness",
+   "doctype": "Custom Field",
+   "insert_after": "custom_width",
+   "fieldname": "custom_thickness",
+   "label": "Thickness (mm)",
+   "fieldtype": "Float",
+   "modified": "2026-12-12 15:00:00",
+   "non_negative": 1,
+   "description": "Plates and sheets; blank uses the Item's Size T."
+  },
+  {
+   "dt": "BOM Item",
+   "name": "BOM Item-custom_unit_weight",
+   "doctype": "Custom Field",
+   "insert_after": "custom_thickness",
+   "fieldname": "custom_unit_weight",
+   "label": "Unit Weight (kg)",
+   "fieldtype": "Float",
+   "modified": "2026-12-12 15:00:00",
+   "precision": "3",
+   "non_negative": 1,
+   "description": "Per piece. Worked out from the dimensions (plate: L x W x T x 7.85, section: length x the Item's kg/m); type it when there are no dimensions."
+  }
+ ],
+ "custom_perms": [],
+ "doctype": "BOM Item",
+ "links": [],
+ "property_setters": [],
+ "sync_on_migrate": 1
+}

@@ -51,6 +51,9 @@ doc_events = {
         ],
         "before_submit": "jagadamba.jagadamba.purchase_order_validations.before_submit_po",
     },
+    "BOM": {
+        "before_validate": "jagadamba.jagadamba.bom_cutting.apply_cutting_list",
+    },
     "Work Order": {
         "validate": "jagadamba.jagadamba.work_order_validations.validate_wo",
         "before_submit": "jagadamba.jagadamba.work_order_validations.before_submit_wo",
