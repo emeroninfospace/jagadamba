@@ -705,12 +705,50 @@ class BomCuttingTests(unittest.TestCase):
 			Doc(item_code="PLATE12", uom="Kg", custom_pieces=1, custom_length=1500, custom_width=1109, qty=1),
 			Doc(item_code="AXLE", uom="Set", custom_pieces=1, qty=5),
 			Doc(item_code="AXLE", uom="Kg", qty=3)]
-		doc = Doc(items=rows)
-		with patch.object(self.module.frappe, "get_all", create=True, return_value=list(self.items.values())):
+		doc = Doc(items=rows, custom_types="Trailers")
+		with patch.object(self.module.frappe, "get_all", create=True, return_value=list(self.items.values())), \
+			patch.object(self.module.frappe, "get_cached_value", create=True, side_effect=lambda dt, name, field: int(name == "Trailers")):
 			self.module.apply_cutting_list(doc)
+		self.assertEqual(doc.custom_cutting_list, 1)
 		self.assertEqual([r.qty for r in rows], [1604.11, 156.7, 1, 3])
 		self.assertEqual(rows[0].custom_unit_weight, 802.057)
 		self.assertEqual(doc.custom_total_weight, 1763.81)
+
+
+class BomCuttingScopeTests(unittest.TestCase):
+	def test_other_types_keep_their_quantities(self):
+		from jagadamba.jagadamba import bom_cutting
+		rows = [Doc(item_code="UB406", uom="Kg", custom_pieces=2, custom_length=11971, qty=7)]
+		doc = Doc(items=rows, custom_types="Oil & Gas", custom_cutting_list=1)
+		with patch.object(bom_cutting.frappe, "get_cached_value", create=True, return_value=0), \
+			patch.object(bom_cutting.frappe, "get_all", create=True) as get_all:
+			bom_cutting.apply_cutting_list(doc)
+		self.assertEqual((rows[0].qty, doc.custom_cutting_list), (7, 0))
+		get_all.assert_not_called()
+
+	def test_bom_has_no_vehicle_type_and_cutting_section_follows_flag(self):
+		import json
+		from pathlib import Path
+		bom = {f['fieldname']: f for f in json.loads(Path('jagadamba/jagadamba/custom/bom.json').read_text())['custom_fields']}
+		self.assertNotIn('custom_vehicle_type', bom)
+		self.assertEqual(bom['custom_cutting_list']['fetch_from'], 'custom_types.bom_cutting_list')
+		self.assertEqual(bom['oil_gas_item']['insert_after'], 'custom_cutting_list')
+		lines = {f['fieldname']: f for f in json.loads(Path('jagadamba/jagadamba/custom/bom_item.json').read_text())['custom_fields']}
+		self.assertEqual(lines['custom_cutting_section']['depends_on'], 'eval:parent.custom_cutting_list')
+
+	def test_setup_ticks_trailers_and_removes_vehicle_type_once(self):
+		from jagadamba.patches import setup_estimation
+		api = setup_estimation.frappe
+		exists = lambda dt, name: dt in ("Type", "Custom Field")
+		with patch.object(api.db, "exists", side_effect=exists), patch.object(api.db, "set_value") as write, \
+			patch.object(api.db, "sql") as sql, patch.object(api, "delete_doc", create=True) as delete, \
+			patch.object(api, "clear_cache", create=True), patch.object(api, "clear_document_cache", create=True), \
+			patch.object(api, "get_doc", return_value=Mock()) as log:
+			setup_estimation._setup_bom_cutting_list()
+		write.assert_called_once_with("Type", "Trailers", "bom_cutting_list", 1, update_modified=False)
+		self.assertIn("custom_cutting_list", sql.call_args.args[0])
+		delete.assert_called_once_with("Custom Field", "BOM-custom_vehicle_type", ignore_permissions=True, force=True)
+		log.assert_called_once_with({"doctype": "Patch Log", "patch": setup_estimation.BOM_CUTTING_LIST_MARKER})
 
 
 class Bom(Doc):

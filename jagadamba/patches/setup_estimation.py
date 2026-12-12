@@ -12,6 +12,7 @@ QUOTATION_COSTING_MARKER = "jagadamba.enable_quotation_costing_v1"
 REMOVE_QUOTATION_PRICING_MARKER = "jagadamba.remove_quotation_pricing_v1"
 AUTO_ITEM_CODE_MARKER = "jagadamba.auto_item_code_v1"
 ITEM_CLASSIFICATION_MARKER = "jagadamba.item_classification_fields_v1"
+BOM_CUTTING_LIST_MARKER = "jagadamba.bom_cutting_list_v1"
 # Types whose store items are coded from the classification sheet on first migrate.
 AUTO_ITEM_CODE_TYPES = ("Trailers",)
 # Types that quote manufactured jobs and get the Quotation Costing sheet on first migrate.
@@ -49,6 +50,7 @@ def execute():
 	_remove_quotation_pricing()
 	_enable_auto_item_code()
 	_fill_item_classification()
+	_setup_bom_cutting_list()
 
 
 def _setup_type_configuration():
@@ -167,3 +169,20 @@ def _fill_item_classification():
 		SET it.custom_mat_group = sg.parent_item_group, it.custom_material_category = mg.parent_item_group
 		WHERE it.custom_auto_item_code = 1 AND CHAR_LENGTH(IFNULL(sg.custom_item_code_prefix, '')) = 6""")
 	frappe.get_doc({"doctype": "Patch Log", "patch": ITEM_CLASSIFICATION_MARKER}).insert(ignore_permissions=True)
+
+
+def _setup_bom_cutting_list():
+	"""Ticks BOM Cutting List once on Trailers, copies it onto existing BOMs, and removes the BOM
+	Vehicle Type field (fixture sync never deletes custom fields; stored values stay)."""
+	if frappe.db.exists("Patch Log", {"patch": BOM_CUTTING_LIST_MARKER}):
+		return
+	for name in AUTO_ITEM_CODE_TYPES:
+		if frappe.db.exists("Type", name):
+			frappe.db.set_value("Type", name, "bom_cutting_list", 1, update_modified=False)
+			frappe.clear_document_cache("Type", name)
+	frappe.db.sql("""UPDATE `tabBOM` bom JOIN `tabType` ty ON ty.name = bom.custom_types
+		SET bom.custom_cutting_list = ty.bom_cutting_list""")
+	if frappe.db.exists("Custom Field", "BOM-custom_vehicle_type"):
+		frappe.delete_doc("Custom Field", "BOM-custom_vehicle_type", ignore_permissions=True, force=True)
+		frappe.clear_cache(doctype="BOM")
+	frappe.get_doc({"doctype": "Patch Log", "patch": BOM_CUTTING_LIST_MARKER}).insert(ignore_permissions=True)

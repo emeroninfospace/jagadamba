@@ -6,14 +6,13 @@ Pieces; its Unit Weight is then worked out and its Qty follows:
 - otherwise the Unit Weight typed on the line is used.
 
 Qty is Pieces x Unit Weight for weight UOMs (Kg, Tonne) and Pieces for count UOMs (Nos, Set...).
-Thickness falls back to the Item's Size T."""
+Thickness falls back to the Item's Size T. Only BOMs whose Type has BOM Cutting List (Trailers)."""
 import frappe
-from frappe.utils import flt
+from frappe.utils import cint, flt
 
 STEEL_DENSITY = 7.85e-6  # kg per mm3
 # Weight UOMs and their factor from kg.
 WEIGHT_UOMS = {"kg": 1, "kgs": 1, "kilogram": 1, "tonne": 0.001, "ton": 0.001, "mt": 0.001}
-CUTTING_FIELDS = ("custom_length", "custom_width", "custom_thickness", "custom_pieces")
 
 
 def unit_weight(length, width, thickness, kg_per_metre):
@@ -45,8 +44,15 @@ def _item_data(item_codes):
 	return {row.name: row for row in rows}
 
 
+def uses_cutting_list(bom_type):
+	return bool(bom_type) and bool(cint(frappe.get_cached_value("Type", bom_type, "bom_cutting_list")))
+
+
 def apply_cutting_list(doc, method=None):
 	"""BOM before_validate, so ERPNext's cost and exploded-item calculation use the new quantities."""
+	doc.custom_cutting_list = int(uses_cutting_list(doc.get("custom_types")))
+	if not doc.custom_cutting_list:
+		return
 	rows = [row for row in doc.get("items") or [] if flt(row.get("custom_pieces"))]
 	items = _item_data({row.item_code for row in rows if row.item_code})
 	for row in rows:

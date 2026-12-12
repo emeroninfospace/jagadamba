@@ -8,8 +8,9 @@
    "fieldname": "custom_cutting_section",
    "label": "Cutting Details",
    "fieldtype": "Section Break",
-   "modified": "2026-12-12 15:00:00",
-   "collapsible": 0
+   "modified": "2026-12-13 10:00:00",
+   "collapsible": 0,
+   "depends_on": "eval:parent.custom_cutting_list"
   },
   {
    "dt": "BOM Item",
@@ -19,8 +20,7 @@
    "fieldname": "custom_part_description",
    "label": "Part",
    "fieldtype": "Data",
-   "modified": "2026-12-12 15:00:00",
-   "in_list_view": 1,
+   "modified": "2026-12-13 10:00:00",
    "columns": 2,
    "description": "Part as on the drawing, e.g. MAIN CENTER BEAM."
   },
@@ -32,8 +32,7 @@
    "fieldname": "custom_pieces",
    "label": "Pieces",
    "fieldtype": "Float",
-   "modified": "2026-12-12 15:00:00",
-   "in_list_view": 1,
+   "modified": "2026-12-13 10:00:00",
    "columns": 1,
    "non_negative": 1,
    "description": "Number of pieces. Qty becomes Pieces x Unit Weight (weight UOMs) or Pieces (count UOMs)."
@@ -46,7 +45,7 @@
    "fieldname": "custom_cutting_column",
    "label": "",
    "fieldtype": "Column Break",
-   "modified": "2026-12-12 15:00:00"
+   "modified": "2026-12-13 10:00:00"
   },
   {
    "dt": "BOM Item",
@@ -56,8 +55,7 @@
    "fieldname": "custom_length",
    "label": "Length (mm)",
    "fieldtype": "Float",
-   "modified": "2026-12-12 15:00:00",
-   "in_list_view": 1,
+   "modified": "2026-12-13 10:00:00",
    "columns": 1,
    "non_negative": 1
   },
@@ -69,8 +67,7 @@
    "fieldname": "custom_width",
    "label": "Width (mm)",
    "fieldtype": "Float",
-   "modified": "2026-12-12 15:00:00",
-   "in_list_view": 1,
+   "modified": "2026-12-13 10:00:00",
    "columns": 1,
    "non_negative": 1,
    "description": "Plates and sheets only."
@@ -83,7 +80,7 @@
    "fieldname": "custom_thickness",
    "label": "Thickness (mm)",
    "fieldtype": "Float",
-   "modified": "2026-12-12 15:00:00",
+   "modified": "2026-12-13 10:00:00",
    "non_negative": 1,
    "description": "Plates and sheets; blank uses the Item's Size T."
   },
@@ -95,7 +92,7 @@
    "fieldname": "custom_unit_weight",
    "label": "Unit Weight (kg)",
    "fieldtype": "Float",
-   "modified": "2026-12-12 15:00:00",
+   "modified": "2026-12-13 10:00:00",
    "precision": "3",
    "non_negative": 1,
    "description": "Per piece. Worked out from the dimensions (plate: L x W x T x 7.85, section: length x the Item's kg/m); type it when there are no dimensions."

@@ -50,8 +50,25 @@ frappe.ui.form.on("BOM", {
 	},
 });
 
-// Cutting list: Pieces with Length/Width/Thickness (or a typed Unit Weight) set the line's Qty.
-// The server works it out so the form and the saved BOM use the same rules.
+// Cutting list (BOMs whose Type has BOM Cutting List, i.e. Trailers): Pieces with
+// Length/Width/Thickness (or a typed Unit Weight) set the line's Qty. The server works it out so
+// the form and the saved BOM use the same rules.
+frappe.ui.form.on("BOM", {
+	refresh: show_cutting_columns,
+	custom_cutting_list: show_cutting_columns,
+});
+
+function show_cutting_columns(frm) {
+	const grid = frm.fields_dict.items && frm.fields_dict.items.grid;
+	if (!grid || !grid.update_docfield_property) return;
+	const show = frm.doc.custom_cutting_list ? 1 : 0;
+	const columns = ["custom_part_description", "custom_pieces", "custom_length", "custom_width"];
+	if (columns.every(field => cint((grid.get_docfield(field) || {}).in_list_view) === show)) return;
+	for (const field of columns) grid.update_docfield_property(field, "in_list_view", show);
+	if (grid.reset_grid) grid.reset_grid();
+	else grid.refresh();
+}
+
 frappe.ui.form.on("BOM Item", {
 	item_code: update_cutting_line,
 	uom: update_cutting_line,
@@ -64,7 +81,7 @@ frappe.ui.form.on("BOM Item", {
 
 async function update_cutting_line(frm, cdt, cdn) {
 	const row = locals[cdt][cdn];
-	if (!row.item_code || !flt(row.custom_pieces)) return;
+	if (!frm.doc.custom_cutting_list || !row.item_code || !flt(row.custom_pieces)) return;
 	const snapshot = JSON.stringify([row.item_code, row.uom, row.custom_pieces, row.custom_length,
 		row.custom_width, row.custom_thickness, row.custom_unit_weight]);
 	const response = await frappe.call({

@@ -328,7 +328,9 @@ async function test(name, fn) { await fn(); assert.equal(pending.length,0,`${nam
 		context.locals={'BOM Item':{b1:row}};
 		context.frappe.model={set_value:async(cdt,cdn,field,value)=>{context.locals[cdt][cdn][field]=value;}};
 		try {
-			const frm=form('BOM',{items:[row]});
+			const off=form('BOM',{items:[row],custom_cutting_list:0});
+			await handlers['BOM Item.custom_length'][0](off,'BOM Item','b1');assert.equal(calls.length,0,'only cutting-list BOMs');
+			const frm=form('BOM',{items:[row],custom_cutting_list:1});
 			await handlers['BOM Item.custom_length'][0](frm,'BOM Item','b1');
 			assert.equal(calls[0][0],'jagadamba.jagadamba.bom_cutting.get_line_quantity');
 			assert.equal(calls[0][1].pieces,2);assert.equal(row.custom_unit_weight,802.057);assert.equal(row.qty,1604.11);

@@ -2,6 +2,8 @@
 
 Fabrication BOMs follow the drawing cutting list: one line per part, with its size and pieces, and ERPNext works out the quantity.
 
+It applies to BOMs whose **Type** has **BOM Cutting List** ticked (migrating ticks it once on Trailers). Other BOMs show no Cutting Details and keep typed quantities. BOM has no Vehicle Type field; the finished item is the BOM's Item.
+
 ## Structure
 
 - **Finished trailer** (e.g. `JGES-10504001` 21M Car Carrier): BOM whose lines are the sub-assemblies.

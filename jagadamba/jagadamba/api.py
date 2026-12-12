@@ -59,8 +59,6 @@ def create_bom_from_drawing(drawing):
 	bom.quantity = 1
 	if doc.type:
 		bom.custom_types = doc.type
-	if doc.vehicle_type:
-		bom.custom_vehicle_type = doc.vehicle_type
 	if doc.oil_gas_item:
 		bom.oil_gas_item = doc.oil_gas_item
 
@@ -87,8 +85,6 @@ def create_bom_from_project(project):
 	bom.quantity = 1
 	if proj.custom_types:
 		bom.custom_types = proj.custom_types
-	if proj.custom_vehicle_type:
-		bom.custom_vehicle_type = proj.custom_vehicle_type
 	if proj.oil_gas_item:
 		bom.oil_gas_item = proj.oil_gas_item
 
