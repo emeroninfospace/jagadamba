@@ -27,6 +27,8 @@ The Equipment Details, Technical Specifications and Requirements & Standards sec
 
 Lead and Prospect have no **Create > Opportunity** button (Lead also hides **Create > Prospect** and **Add to Prospect**). Quote a Lead with **Create > Quotation**.
 
+When the Lead has an existing customer (Customers field), the new Quotation is made out to that Customer and keeps the Lead in **Enquiry Reference**. The Lead's status then follows those quotations like a standard one: **Quotation** once one is submitted and not lost, **Lost Quotation** when all are declared lost, and ERPNext's own status again when they are all cancelled. Converted and Do Not Contact Leads are not changed.
+
 ## Quotation costing (Oil & Gas)
 
 For a Type with **Enable Costing and Pricing** (Oil & Gas), the Quotation shows a **Costing** table above the items. If it is missing, open **Type > Oil & Gas** and check that box.

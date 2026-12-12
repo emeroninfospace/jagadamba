@@ -48,12 +48,38 @@ def _fix_quotation_to_from_lead(doc):
 		return
 	customer = frappe.db.get_value("Lead", doc.party_name, "custom_customers")
 	if customer:
+		# Enquiry Reference keeps the Lead so its status still follows this quotation.
+		doc.enquiry_reference = doc.enquiry_reference or doc.party_name
 		doc.quotation_to = "Customer"
 		doc.party_name = customer
 
 
 def on_submit(doc, _method=None):
 	_append_revision_history(doc, auto=True)
+	update_referenced_lead(doc)
+
+
+def update_referenced_lead(doc, _method=None):
+	"""A quotation made out to the Lead's existing customer is invisible to ERPNext's Lead status
+	(it only looks at quotations addressed to the Lead), so set the status from the quotations that
+	reference the Lead. Runs on submit, cancel and on Declare Lost (update after submit)."""
+	lead = doc.get("enquiry_reference")
+	if not lead or (doc.get("quotation_to") == "Lead" and doc.get("party_name") == lead):
+		return
+	current = frappe.db.get_value("Lead", lead, "status")
+	if current is None or current in ("Converted", "Do Not Contact"):
+		return
+	statuses = frappe.get_all("Quotation", filters={"enquiry_reference": lead, "docstatus": 1}, pluck="status")
+	if any(status != "Lost" for status in statuses):
+		status = "Quotation"
+	elif statuses:
+		status = "Lost Quotation"
+	else:
+		# No live quotation refers to the Lead any more: fall back to ERPNext's own rules.
+		frappe.get_doc("Lead", lead).set_status(update=True)
+		return
+	if status != current:
+		frappe.db.set_value("Lead", lead, "status", status)
 
 
 def _auto_set_revision_number(doc):

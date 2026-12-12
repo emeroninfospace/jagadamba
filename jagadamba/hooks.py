@@ -76,6 +76,8 @@ doc_events = {
     "Quotation": {
         "before_insert": "jagadamba.jagadamba.overrides.quotation_overrides.before_insert",
         "on_submit": "jagadamba.jagadamba.overrides.quotation_overrides.on_submit",
+        "on_cancel": "jagadamba.jagadamba.overrides.quotation_overrides.update_referenced_lead",
+        "on_update_after_submit": "jagadamba.jagadamba.overrides.quotation_overrides.update_referenced_lead",
         "validate": [
             "jagadamba.jagadamba.utils.set_cost_center_from_type",
             "jagadamba.jagadamba.overrides.quotation_overrides.validate",

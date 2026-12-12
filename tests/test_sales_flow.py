@@ -187,6 +187,54 @@ class MappingTests(unittest.TestCase):
 		self.assertEqual(doc.oil_gas_item, "PIPE")
 
 
+class LeadStatusTests(unittest.TestCase):
+	def test_quotation_for_leads_customer_keeps_the_lead(self):
+		doc = Doc(quotation_to="Lead", party_name="CRM-LEAD-1")
+		with patch.object(quotation.frappe.db, "get_value", return_value="Acme LLC"):
+			quotation._fix_quotation_to_from_lead(doc)
+		self.assertEqual((doc.quotation_to, doc.party_name, doc.enquiry_reference), ("Customer", "Acme LLC", "CRM-LEAD-1"))
+
+	def run_update(self, statuses, current="Open", **values):
+		doc = Doc(quotation_to="Customer", party_name="Acme LLC", enquiry_reference="CRM-LEAD-1", **values)
+		lead = Mock()
+		with patch.object(quotation.frappe.db, "get_value", return_value=current), \
+			patch.object(quotation.frappe.db, "set_value") as write, \
+			patch.object(quotation.frappe, "get_all", create=True, return_value=statuses) as get_all, \
+			patch.object(quotation.frappe, "get_doc", return_value=lead):
+			quotation.update_referenced_lead(doc)
+		return write, lead, get_all
+
+	def test_open_quotation_sets_lead_to_quotation(self):
+		write, _, get_all = self.run_update(["Open"])
+		write.assert_called_once_with("Lead", "CRM-LEAD-1", "status", "Quotation")
+		self.assertEqual(get_all.call_args.kwargs["filters"], {"enquiry_reference": "CRM-LEAD-1", "docstatus": 1})
+
+	def test_any_live_quotation_wins_over_lost_ones(self):
+		write, _, _ = self.run_update(["Lost", "Ordered"])
+		write.assert_called_once_with("Lead", "CRM-LEAD-1", "status", "Quotation")
+
+	def test_all_lost_sets_lost_quotation(self):
+		write, _, _ = self.run_update(["Lost"], current="Quotation")
+		write.assert_called_once_with("Lead", "CRM-LEAD-1", "status", "Lost Quotation")
+
+	def test_no_live_quotation_falls_back_to_erpnext_rules(self):
+		write, lead, _ = self.run_update([], current="Quotation")
+		write.assert_not_called()
+		lead.set_status.assert_called_once_with(update=True)
+
+	def test_converted_and_do_not_contact_leads_are_left_alone(self):
+		for current in ("Converted", "Do Not Contact"):
+			write, lead, _ = self.run_update(["Open"], current=current)
+			write.assert_not_called()
+			lead.set_status.assert_not_called()
+
+	def test_quotation_addressed_to_the_lead_is_left_to_erpnext(self):
+		doc = Doc(quotation_to="Lead", party_name="CRM-LEAD-1", enquiry_reference="CRM-LEAD-1")
+		with patch.object(quotation.frappe.db, "set_value") as write:
+			quotation.update_referenced_lead(doc)
+		write.assert_not_called()
+
+
 class SalesOrderPricingTests(unittest.TestCase):
 	def order(self, **values):
 		data = dict(doctype="Sales Order", custom_enable_estimation=1, custom_types="Fabrication", net_total=84250,

@@ -311,5 +311,15 @@ async function test(name, fn) { await fn(); assert.equal(pending.length,0,`${nam
 			assert.equal(frm.doc.custom_mat_group,'');assert.equal(frm.doc.item_group,'','clearing the group clears the sub-group');
 		} finally {context.frappe.call=original;}
 	});
+	await test('quotation for a lead with an existing customer keeps the lead reference',async()=>{
+		const original=context.frappe.call;context.frappe.call=async()=>({message:{}});
+		try {
+			const frm=form('Quotation',{quotation_to:'Lead',party_name:'CRM-LEAD-1',items:[]});
+			const task=handlers['Quotation.refresh'][0](frm);
+			await new Promise(r=>setImmediate(r));resolveNext({custom_customers:'Acme LLC'});await task;
+			assert.equal(frm.doc.quotation_to,'Customer');assert.equal(frm.doc.party_name,'Acme LLC');
+			assert.equal(frm.doc.enquiry_reference,'CRM-LEAD-1');
+		} finally {context.frappe.call=original;}
+	});
 	console.log(`PASS: ${passed} sales-flow regression cases`);
 })().catch(error=>{console.error(error);process.exitCode=1;});

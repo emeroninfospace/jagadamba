@@ -29,7 +29,9 @@ frappe.ui.form.on("Quotation", {
 			const response = await frappe.db.get_value("Lead", lead, "custom_customers");
 			if (frm.doc === doc && frm.is_new() && doc.quotation_to === "Lead"
 				&& doc.party_name === lead && response.message?.custom_customers) {
-				await frm.set_value({quotation_to: "Customer", party_name: response.message.custom_customers});
+				// Enquiry Reference keeps the Lead so its status still follows this quotation.
+				await frm.set_value({enquiry_reference: doc.enquiry_reference || lead,
+					quotation_to: "Customer", party_name: response.message.custom_customers});
 			}
 		}
 		await prefill_quotation_type(frm);
