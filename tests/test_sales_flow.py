@@ -289,6 +289,14 @@ class LayoutTests(unittest.TestCase):
 			if field.get('insert_after'):
 				self.assertIn(field['insert_after'], order)
 
+	def test_quotation_totals_read_across_three_columns(self):
+		fields, order = self.load('quotation')
+		section = order[order.index('totals'):order.index('section_break_44')]
+		self.assertEqual(section, ['totals', 'base_grand_total', 'grand_total', 'disable_rounded_total',
+			'column_break3', 'base_rounding_adjustment', 'rounding_adjustment',
+			'custom_column_break_totals', 'base_rounded_total', 'rounded_total', 'base_in_words', 'in_words'])
+		self.assertEqual(fields['custom_column_break_totals']['fieldtype'], 'Column Break')
+
 	def test_quotation_costing_is_type_driven_and_kept_off_prints(self):
 		from jagadamba.patches.setup_estimation import REMOVED_QUOTATION_PRICING_FIELDS
 		fields, order = self.load('quotation')
