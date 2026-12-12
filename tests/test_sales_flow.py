@@ -321,8 +321,8 @@ class LayoutTests(unittest.TestCase):
 		columns, start = [], 0
 		for name in breaks:
 			columns.append(order[start:order.index(name)]); start = order.index(name) + 1
-		self.assertEqual(columns[0][-4:], ['first_name', 'middle_name', 'last_name', 'lead_name'])
-		self.assertEqual(columns[1][:4], ['custom_customers', 'company', 'lead_owner', 'source'])
+		self.assertEqual(columns[0][-5:], ['custom_customers', 'first_name', 'middle_name', 'last_name', 'lead_name'])
+		self.assertEqual(columns[1][:3], ['company', 'lead_owner', 'source'])
 		self.assertEqual(columns[2][:3], ['status', 'type', 'request_type'])
 		self.assertEqual([f for f in columns[3] if not f.startswith(('custom_show', 'custom_enable', 'custom_finished'))],
 			['custom_types', 'custom_vehicle_type', 'oil_gas_item'])
