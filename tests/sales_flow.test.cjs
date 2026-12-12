@@ -20,7 +20,7 @@ const context = vm.createContext({console, Promise, WeakMap, Map, Set, setImmedi
 		}}},
 	},
 });
-for (const file of ['sales_flow', 'lead', 'opportunity', 'quotation', 'sales_order', 'prospect', 'purchase_order', 'item']) {
+for (const file of ['sales_flow', 'lead', 'opportunity', 'quotation', 'sales_order', 'prospect', 'purchase_order', 'item', 'bom']) {
 	vm.runInContext(fs.readFileSync(`jagadamba/public/js/${file}.js`, 'utf8'), context);
 }
 function form(doctype, data, isNew=true) {
@@ -246,6 +246,10 @@ async function test(name, fn) { await fn(); assert.equal(pending.length,0,`${nam
 		const card=form('Job Card',{work_order:'WO1',custom_types:'Trailers'});
 		const change=handlers['Job Card.work_order'][0](card);
 		resolveNext({custom_types:'Oil & Gas',oil_gas_item:'PUMP'});await change;assert.equal(card.doc.custom_types,'Oil & Gas');
+		const project=form('Project',{sales_order:'SO-9'},false);
+		const filled=handlers['Project.sales_order'][0](project);
+		assert.equal(pending[0].args[0],'Sales Order');resolveNext({custom_types:'Trailers',custom_vehicle_type:'FLATBED'});await filled;
+		assert.equal(project.doc.custom_vehicle_type,'FLATBED');assert.equal(typeof project.save,'undefined','filled without saving');
 		const submitted=form('Sales Invoice',{project:'P1',docstatus:1});
 		await handlers['Sales Invoice.refresh'][0](submitted);assert.equal(submitted.writes.length,0);
 	});
@@ -309,6 +313,33 @@ async function test(name, fn) { await fn(); assert.equal(pending.length,0,`${nam
 			assert.equal(frm.doc.item_group,'MS Sheet & Plate');
 			frm.doc.custom_material_category='(BO) Bought-out';await answer(handlers['Item.custom_material_category'][0](frm));
 			assert.equal(frm.doc.custom_mat_group,'');assert.equal(frm.doc.item_group,'','clearing the group clears the sub-group');
+		} finally {context.frappe.call=original;}
+	});
+	await test('quotation for a lead with an existing customer keeps the lead reference',async()=>{
+		const original=context.frappe.call;context.frappe.call=async()=>({message:{}});
+		try {
+			const frm=form('Quotation',{quotation_to:'Lead',party_name:'CRM-LEAD-1',items:[]});
+			const task=handlers['Quotation.refresh'][0](frm);
+			await new Promise(r=>setImmediate(r));resolveNext({custom_customers:'Acme LLC'});await task;
+			assert.equal(frm.doc.quotation_to,'Customer');assert.equal(frm.doc.party_name,'Acme LLC');
+			assert.equal(frm.doc.enquiry_reference,'CRM-LEAD-1');
+		} finally {context.frappe.call=original;}
+	});
+	await test('bom cutting line: server weight sets unit weight and qty',async()=>{
+		const original=context.frappe.call;const calls=[];
+		context.frappe.call=async({method,args})=>{calls.push([method,args]);return {message:{unit_weight:802.057,qty:1604.114}};};
+		const row={doctype:'BOM Item',name:'b1',item_code:'UB406',uom:'Kg',custom_pieces:2,custom_length:11971,qty:1};
+		context.locals={'BOM Item':{b1:row}};
+		context.frappe.model={set_value:async(cdt,cdn,field,value)=>{context.locals[cdt][cdn][field]=value;}};
+		try {
+			const off=form('BOM',{items:[row],custom_cutting_list:0});
+			await handlers['BOM Item.custom_length'][0](off,'BOM Item','b1');assert.equal(calls.length,0,'only cutting-list BOMs');
+			const frm=form('BOM',{items:[row],custom_cutting_list:1});
+			await handlers['BOM Item.custom_length'][0](frm,'BOM Item','b1');
+			assert.equal(calls[0][0],'jagadamba.jagadamba.bom_cutting.get_line_quantity');
+			assert.equal(calls[0][1].pieces,2);assert.equal(row.custom_unit_weight,802.057);assert.equal(row.qty,1604.11);
+			const lines=calls.length;row.custom_pieces=0;await handlers['BOM Item.custom_pieces'][0](frm,'BOM Item','b1');
+			assert.equal(calls.length,lines,'no pieces, no lookup');
 		} finally {context.frappe.call=original;}
 	});
 	console.log(`PASS: ${passed} sales-flow regression cases`);

@@ -51,6 +51,9 @@ doc_events = {
         ],
         "before_submit": "jagadamba.jagadamba.purchase_order_validations.before_submit_po",
     },
+    "BOM": {
+        "before_validate": "jagadamba.jagadamba.bom_cutting.apply_cutting_list",
+    },
     "Work Order": {
         "validate": "jagadamba.jagadamba.work_order_validations.validate_wo",
         "before_submit": "jagadamba.jagadamba.work_order_validations.before_submit_wo",
@@ -76,6 +79,8 @@ doc_events = {
     "Quotation": {
         "before_insert": "jagadamba.jagadamba.overrides.quotation_overrides.before_insert",
         "on_submit": "jagadamba.jagadamba.overrides.quotation_overrides.on_submit",
+        "on_cancel": "jagadamba.jagadamba.overrides.quotation_overrides.update_referenced_lead",
+        "on_update_after_submit": "jagadamba.jagadamba.overrides.quotation_overrides.update_referenced_lead",
         "validate": [
             "jagadamba.jagadamba.utils.set_cost_center_from_type",
             "jagadamba.jagadamba.overrides.quotation_overrides.validate",
@@ -88,7 +93,10 @@ doc_events = {
         ],
     },
     "Project": {
-        "validate": "jagadamba.jagadamba.utils.set_cost_center_from_type",
+        "validate": [
+            "jagadamba.jagadamba.utils.fill_type_from_sales_order",
+            "jagadamba.jagadamba.utils.set_cost_center_from_type",
+        ],
     },
     "Material Request": {
         "validate": "jagadamba.jagadamba.utils.set_cost_center_from_type",

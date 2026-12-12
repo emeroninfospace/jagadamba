@@ -22,6 +22,7 @@ if importlib.util.find_spec("frappe") is None:
 	utils.strip_html = lambda text: __import__("re").sub(r"<[^>]*>", "", text or "")
 	frappe.get_cached_doc = Mock()
 	utils.today = lambda: "2026-10-12"
+	utils.getdate = utils.nowdate = utils.add_days = utils.add_months = utils.fmt_money = lambda *args, **kwargs: None
 	utils.get_fullname = lambda user: "Tester"
 	model = types.ModuleType("frappe.model")
 	naming = types.ModuleType("frappe.model.naming")
@@ -30,10 +31,10 @@ if importlib.util.find_spec("frappe") is None:
 	frappe.PermissionError = PermissionError
 	sys.modules.update({"frappe": frappe, "frappe.utils": utils, "frappe.model": model, "frappe.model.naming": naming})
 
-from jagadamba.jagadamba.pricing import calculate_oil_gas_pricing
+from jagadamba.jagadamba.overrides import opportunity_overrides as opportunity
 from jagadamba.jagadamba.overrides import quotation_overrides as quotation
 from jagadamba.jagadamba.overrides import sales_order_overrides as sales_order
-from jagadamba.jagadamba.overrides import opportunity_overrides as opportunity
+from jagadamba.jagadamba.pricing import calculate_oil_gas_pricing
 
 
 class Doc(dict):
@@ -187,6 +188,54 @@ class MappingTests(unittest.TestCase):
 		self.assertEqual(doc.oil_gas_item, "PIPE")
 
 
+class LeadStatusTests(unittest.TestCase):
+	def test_quotation_for_leads_customer_keeps_the_lead(self):
+		doc = Doc(quotation_to="Lead", party_name="CRM-LEAD-1")
+		with patch.object(quotation.frappe.db, "get_value", return_value="Acme LLC"):
+			quotation._fix_quotation_to_from_lead(doc)
+		self.assertEqual((doc.quotation_to, doc.party_name, doc.enquiry_reference), ("Customer", "Acme LLC", "CRM-LEAD-1"))
+
+	def run_update(self, statuses, current="Open", **values):
+		doc = Doc(quotation_to="Customer", party_name="Acme LLC", enquiry_reference="CRM-LEAD-1", **values)
+		lead = Mock()
+		with patch.object(quotation.frappe.db, "get_value", return_value=current), \
+			patch.object(quotation.frappe.db, "set_value") as write, \
+			patch.object(quotation.frappe, "get_all", create=True, return_value=statuses) as get_all, \
+			patch.object(quotation.frappe, "get_doc", return_value=lead):
+			quotation.update_referenced_lead(doc)
+		return write, lead, get_all
+
+	def test_open_quotation_sets_lead_to_quotation(self):
+		write, _, get_all = self.run_update(["Open"])
+		write.assert_called_once_with("Lead", "CRM-LEAD-1", "status", "Quotation")
+		self.assertEqual(get_all.call_args.kwargs["filters"], {"enquiry_reference": "CRM-LEAD-1", "docstatus": 1})
+
+	def test_any_live_quotation_wins_over_lost_ones(self):
+		write, _, _ = self.run_update(["Lost", "Ordered"])
+		write.assert_called_once_with("Lead", "CRM-LEAD-1", "status", "Quotation")
+
+	def test_all_lost_sets_lost_quotation(self):
+		write, _, _ = self.run_update(["Lost"], current="Quotation")
+		write.assert_called_once_with("Lead", "CRM-LEAD-1", "status", "Lost Quotation")
+
+	def test_no_live_quotation_falls_back_to_erpnext_rules(self):
+		write, lead, _ = self.run_update([], current="Quotation")
+		write.assert_not_called()
+		lead.set_status.assert_called_once_with(update=True)
+
+	def test_converted_and_do_not_contact_leads_are_left_alone(self):
+		for current in ("Converted", "Do Not Contact"):
+			write, lead, _ = self.run_update(["Open"], current=current)
+			write.assert_not_called()
+			lead.set_status.assert_not_called()
+
+	def test_quotation_addressed_to_the_lead_is_left_to_erpnext(self):
+		doc = Doc(quotation_to="Lead", party_name="CRM-LEAD-1", enquiry_reference="CRM-LEAD-1")
+		with patch.object(quotation.frappe.db, "set_value") as write:
+			quotation.update_referenced_lead(doc)
+		write.assert_not_called()
+
+
 class SalesOrderPricingTests(unittest.TestCase):
 	def order(self, **values):
 		data = dict(doctype="Sales Order", custom_enable_estimation=1, custom_types="Fabrication", net_total=84250,
@@ -241,6 +290,14 @@ class LayoutTests(unittest.TestCase):
 			if field.get('insert_after'):
 				self.assertIn(field['insert_after'], order)
 
+	def test_quotation_totals_read_across_three_columns(self):
+		fields, order = self.load('quotation')
+		section = order[order.index('totals'):order.index('section_break_44')]
+		self.assertEqual(section, ['totals', 'base_grand_total', 'grand_total', 'disable_rounded_total',
+			'column_break3', 'base_rounding_adjustment', 'rounding_adjustment',
+			'custom_column_break_totals', 'base_rounded_total', 'rounded_total', 'base_in_words', 'in_words'])
+		self.assertEqual(fields['custom_column_break_totals']['fieldtype'], 'Column Break')
+
 	def test_quotation_costing_is_type_driven_and_kept_off_prints(self):
 		from jagadamba.patches.setup_estimation import REMOVED_QUOTATION_PRICING_FIELDS
 		fields, order = self.load('quotation')
@@ -266,9 +323,24 @@ class LayoutTests(unittest.TestCase):
 
 	def test_lead_technical_sections_follow_job_item(self):
 		fields, order = self.load('lead')
+		self.assertEqual(fields['equipment_type']['options'].split('\n')[1:], ['Pressure Vessel', 'Reactor', 'Storage Tank',
+			'Skid Package', 'Piping', 'Heat Exchanger', 'Base Frame', 'API 650 Tank', 'DNV Skid', 'Other'])
+		self.assertEqual(order[order.index('equipment_section') + 1], 'equipment_type')
 		for name in ('equipment_section', 'technical_specs_section', 'requirements_section'):
 			self.assertEqual(fields[name]['depends_on'], 'eval:doc.custom_show_job_item')
-		self.assertEqual(order[order.index('custom_types') - 1], 'col_break123')
+		self.assertEqual(order[order.index('custom_types') - 1], 'custom_column_break_lead_type')
+		breaks = ['column_break_1', 'col_break123', 'custom_column_break_lead_type', 'enquiry_details_section']
+		columns, start = [], 0
+		for name in breaks:
+			columns.append(order[start:order.index(name)])
+			start = order.index(name) + 1
+		self.assertEqual(columns[0][-5:], ['custom_customers', 'first_name', 'middle_name', 'last_name', 'lead_name'])
+		self.assertEqual(columns[1][:3], ['company', 'lead_owner', 'source'])
+		self.assertEqual(columns[2][:3], ['status', 'type', 'request_type'])
+		self.assertEqual([f for f in columns[3] if not f.startswith(('custom_show', 'custom_enable', 'custom_finished'))],
+			['custom_types', 'custom_vehicle_type', 'oil_gas_item'])
+		for field in fields.values():
+			self.assertIn(field['insert_after'], order, field['fieldname'])
 		self.assertEqual(order[order.index('oil_gas_item') - 1], 'custom_vehicle_type')
 
 
@@ -578,7 +650,8 @@ class ItemCodeTests(unittest.TestCase):
 		ups = [("HR/CR SHEET & PLATE", "(RM) Raw Material"), ("TOOLS, MACHINING", "(BO) Bought-out"), ("FASTENERS", "(BO) Bought-out")]
 		self.api._dict = getattr(self.api, "_dict", None) or Doc
 		with patch.object(self.api, "get_all", create=True, side_effect=lambda dt, filters, fields, as_list=False: ups if as_list else subs):
-			q = lambda level, parent=None, txt="": self.module.classification_query("Item Group", txt, "name", 0, 20, {"level": level, "parent": parent})
+			def q(level, parent=None, txt=""):
+				return self.module.classification_query("Item Group", txt, "name", 0, 20, {"level": level, "parent": parent})
 			self.assertEqual(q("category"), [["(BO) Bought-out"], ["(RM) Raw Material"]])
 			self.assertEqual(q("group", "(BO) Bought-out"), [["FASTENERS"], ["TOOLS, MACHINING"]])
 			self.assertEqual(q("sub_group", "FASTENERS"), [["NUT"]])
@@ -598,6 +671,169 @@ class ItemCodeTests(unittest.TestCase):
 				self.assertIn(entry["parent"], prefixes)
 		self.assertIn({"prefix": "404060", "description": "(A.P.I.) SCHEDULE TUBE/PIPE", "parent": "4040"}, entries)
 		self.assertIn({"prefix": "105010", "description": "(FG-TR-FB) FLAT BED TRAILER", "parent": "1050"}, entries)
+
+
+class BomCuttingTests(unittest.TestCase):
+	"""Figures from the client's OCS-2026-027D car carrier cutting list."""
+	def setUp(self):
+		from jagadamba.jagadamba import bom_cutting
+		self.module = bom_cutting
+		self.items = {"UB406": Doc(name="UB406", custom_unit_weight=67, custom_size_t=0),
+			"PLATE12": Doc(name="PLATE12", custom_unit_weight=0, custom_size_t=12),
+			"AXLE": Doc(name="AXLE", custom_unit_weight=0, custom_size_t=0)}
+
+	def test_section_weight_is_length_times_kg_per_metre(self):
+		self.assertAlmostEqual(self.module.unit_weight(11971, 0, 0, 67), 802.057)
+
+	def test_plate_weight_uses_item_thickness_when_line_has_none(self):
+		weight, qty = self.module.line_quantity(self.items["PLATE12"], "Kg", 1500, 1109, 0, 1, 0)
+		self.assertAlmostEqual(weight, 156.7017, places=3)
+		self.assertAlmostEqual(qty, 156.7017, places=3)
+
+	def test_count_uom_quantity_is_pieces(self):
+		self.assertEqual(self.module.line_quantity(self.items["AXLE"], "Nos", 0, 0, 0, 9, 0), (0, 9))
+
+	def test_typed_weight_without_dimensions_and_tonne(self):
+		weight, qty = self.module.line_quantity(self.items["AXLE"], "Tonne", 0, 0, 0, 4, 2.5)
+		self.assertEqual(weight, 2.5)
+		self.assertAlmostEqual(qty, 0.01)
+
+	def test_weight_uom_without_any_weight_keeps_typed_qty(self):
+		self.assertEqual(self.module.line_quantity(self.items["AXLE"], "Kg", 0, 0, 0, 4, 0), (0, None))
+		self.assertIsNone(self.module.line_quantity(self.items["UB406"], "Kg", 2000, 0, 0, 0, 0))
+
+	def test_bom_save_sets_lines_and_total_weight(self):
+		rows = [Doc(item_code="UB406", uom="Kg", custom_pieces=2, custom_length=11971, qty=1),
+			Doc(item_code="PLATE12", uom="Kg", custom_pieces=1, custom_length=1500, custom_width=1109, qty=1),
+			Doc(item_code="AXLE", uom="Set", custom_pieces=1, qty=5),
+			Doc(item_code="AXLE", uom="Kg", qty=3)]
+		doc = Doc(items=rows, custom_types="Trailers")
+		with patch.object(self.module.frappe, "get_all", create=True, return_value=list(self.items.values())), \
+			patch.object(self.module.frappe, "get_cached_value", create=True, side_effect=lambda dt, name, field: int(name == "Trailers")):
+			self.module.apply_cutting_list(doc)
+		self.assertEqual(doc.custom_cutting_list, 1)
+		self.assertEqual([r.qty for r in rows], [1604.11, 156.7, 1, 3])
+		self.assertEqual(rows[0].custom_unit_weight, 802.057)
+		self.assertEqual(doc.custom_total_weight, 1763.81)
+
+
+class BomCuttingScopeTests(unittest.TestCase):
+	def test_other_types_keep_their_quantities(self):
+		from jagadamba.jagadamba import bom_cutting
+		rows = [Doc(item_code="UB406", uom="Kg", custom_pieces=2, custom_length=11971, qty=7)]
+		doc = Doc(items=rows, custom_types="Oil & Gas", custom_cutting_list=1)
+		with patch.object(bom_cutting.frappe, "get_cached_value", create=True, return_value=0), \
+			patch.object(bom_cutting.frappe, "get_all", create=True) as get_all:
+			bom_cutting.apply_cutting_list(doc)
+		self.assertEqual((rows[0].qty, doc.custom_cutting_list), (7, 0))
+		get_all.assert_not_called()
+
+	def test_bom_has_no_vehicle_type_and_cutting_section_follows_flag(self):
+		import json
+		from pathlib import Path
+		bom = {f['fieldname']: f for f in json.loads(Path('jagadamba/jagadamba/custom/bom.json').read_text())['custom_fields']}
+		self.assertNotIn('custom_vehicle_type', bom)
+		self.assertEqual(bom['custom_cutting_list']['fetch_from'], 'custom_types.bom_cutting_list')
+		self.assertEqual(bom['oil_gas_item']['insert_after'], 'custom_cutting_list')
+		lines = {f['fieldname']: f for f in json.loads(Path('jagadamba/jagadamba/custom/bom_item.json').read_text())['custom_fields']}
+		self.assertEqual(lines['custom_cutting_section']['depends_on'], 'eval:parent.custom_cutting_list')
+
+	def test_setup_ticks_trailers_and_removes_vehicle_type_once(self):
+		from jagadamba.patches import setup_estimation
+		api = setup_estimation.frappe
+		with patch.object(api.db, "exists", side_effect=lambda dt, name: dt in ("Type", "Custom Field")), patch.object(api.db, "set_value") as write, \
+			patch.object(api.db, "sql") as sql, patch.object(api, "delete_doc", create=True) as delete, \
+			patch.object(api, "clear_cache", create=True), patch.object(api, "clear_document_cache", create=True), \
+			patch.object(api, "get_doc", return_value=Mock()) as log:
+			setup_estimation._setup_bom_cutting_list()
+		write.assert_called_once_with("Type", "Trailers", "bom_cutting_list", 1, update_modified=False)
+		self.assertIn("custom_cutting_list", sql.call_args.args[0])
+		delete.assert_called_once_with("Custom Field", "BOM-custom_vehicle_type", ignore_permissions=True, force=True)
+		log.assert_called_once_with({"doctype": "Patch Log", "patch": setup_estimation.BOM_CUTTING_LIST_MARKER})
+
+
+class DashboardQueryTests(unittest.TestCase):
+	def test_project_pipeline_uses_a_fixed_number_of_queries(self):
+		from jagadamba.jagadamba import api
+		projects = [Doc(name=f"P{i}", project_name=f"Project {i}", customer="C", status="Open") for i in range(3)]
+		tables = {
+			"Sales Order": [Doc(project="P0", name="SO-1", custom_quotation="Q-1", custom_types="Trailers"),
+				Doc(project="P0", name="SO-0", custom_quotation=None, custom_types="Trailers"),
+				Doc(project="P1", name="SO-2", custom_quotation=None, custom_types="Oil & Gas")],
+			"Order Confirmation Sheet": [Doc(project="P0", name="OCS-1")],
+			"BOM": [Doc(project="P0", name="BOM-1", docstatus=1)],
+			"Work Order": [Doc(project="P0", name="WO-1", status="In Process", produced_qty=1, qty=4)],
+		}
+		def get_all(doctype, filters=None, fields=None, order_by=None, as_list=False, **kw):
+			if doctype == "Quotation":
+				return [("Q-1", "FLATBED-40")]
+			return tables[doctype]
+		with patch.object(api.frappe.db, "get_all", create=True, return_value=projects), \
+			patch.object(api.frappe.db, "table_exists", create=True, return_value=True), \
+			patch.object(api.frappe, "get_all", create=True, side_effect=get_all) as calls:
+			rows = api.get_project_pipeline()
+			trailers = api.get_project_pipeline(type="Trailers")
+		self.assertEqual(calls.call_count, 10, "five lookups per call, not per project")
+		self.assertEqual([r["stage"] for r in rows], ["Production", "Sales Order", "Lead / Quotation"])
+		self.assertEqual((rows[0]["sales_order"], rows[0]["vehicle_type"], rows[0]["bom_status"], rows[0]["wo_percent"]),
+			("SO-1", "FLATBED-40", "Submitted", 25.0))
+		self.assertEqual([r["project"] for r in trailers], ["P0"])
+
+	def test_bank_balances_in_one_query(self):
+		from jagadamba.jagadamba import accounting_dashboard as dash
+		accounts = [Doc(name="Bank A", account_name="Bank A", account_type="Bank"),
+			Doc(name="Cash", account_name="Cash", account_type="Cash")]
+		with patch.object(dash.frappe.db, "get_all", create=True, return_value=accounts), \
+			patch.object(dash.frappe.db, "sql", return_value=[("Cash", 900)]) as sql:
+			rows = dash.get_bank_cash_accounts("Jagadamba")
+		sql.assert_called_once()
+		self.assertEqual([(r["account"], r["balance"]) for r in rows], [("Cash", 900), ("Bank A", 0)])
+
+
+class ProjectTypeTests(unittest.TestCase):
+	def test_empty_type_fields_come_from_sales_order(self):
+		from jagadamba.jagadamba import utils
+		doc = Doc(sales_order="SO-1", custom_types="Trailers")
+		source = Doc(custom_types="Oil & Gas", custom_vehicle_type="FLATBED", oil_gas_item=None)
+		with patch.object(utils.frappe.db, "get_value", return_value=source):
+			utils.fill_type_from_sales_order(doc)
+		self.assertEqual((doc.custom_types, doc.custom_vehicle_type, doc.oil_gas_item), ("Trailers", "FLATBED", None))
+
+	def test_complete_project_does_not_query(self):
+		from jagadamba.jagadamba import utils
+		doc = Doc(sales_order="SO-1", custom_types="T", custom_vehicle_type="V", oil_gas_item="J")
+		with patch.object(utils.frappe.db, "get_value") as lookup:
+			utils.fill_type_from_sales_order(doc)
+		lookup.assert_not_called()
+
+
+class Bom(Doc):
+	items = property(lambda self: self["items"])
+
+
+class MaterialRequestFromBomTests(unittest.TestCase):
+	def run_request(self, bom):
+		from jagadamba.jagadamba import api
+		mr = Doc(items=[])
+		mr.append = lambda table, row: mr[table].append(row)
+		with patch.object(api.frappe, "get_doc", return_value=bom), \
+			patch.object(api.frappe, "new_doc", create=True, return_value=mr):
+			api.create_material_request_from_bom("BOM-0001")
+		return mr["items"]
+
+	def test_requests_exploded_raw_materials_once_per_item(self):
+		bom = Bom(company="Jagadamba", project=None, items=[Doc(item_code="SFG-CHASSIS")], exploded_items=[
+			Doc(item_code="UB406", item_name="UB 406", description="", stock_qty=1604.11, stock_uom="Kg"),
+			Doc(item_code="UB406", item_name="UB 406", description="", stock_qty=315.57, stock_uom="Kg"),
+			Doc(item_code="AXLE", item_name="Axle", description="", stock_qty=1, stock_uom="Set")])
+		lines = self.run_request(bom)
+		self.assertEqual([(l["item_code"], round(l["qty"], 2), l["uom"]) for l in lines], [("UB406", 1919.68, "Kg"), ("AXLE", 1, "Set")])
+
+	def test_without_exploded_items_lines_are_summed_per_item_and_uom(self):
+		bom = Bom(company="Jagadamba", project=None, exploded_items=[], items=[
+			Doc(item_code="IPE100", item_name="IPE", description="", qty=223.16, uom="Kg", stock_uom="Kg"),
+			Doc(item_code="IPE100", item_name="IPE", description="", qty=15.39, uom="Kg", stock_uom="Kg")])
+		self.assertEqual([(l["item_code"], round(l["qty"], 2)) for l in self.run_request(bom)], [("IPE100", 238.55)])
 
 
 if __name__ == "__main__":

@@ -2,7 +2,6 @@
 import frappe
 from frappe.utils import cint
 
-
 TYPE_FIELDS = (
 	"enable_estimation", "show_additional_items", "show_vehicle_item",
 	"show_job_item", "show_project_details", "finished_item_group",

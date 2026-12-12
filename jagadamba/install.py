@@ -1,6 +1,5 @@
 import frappe
 
-
 DEFAULT_TYPES = ["Trailers", "Oil & Gas", "Trading"]
 
 
