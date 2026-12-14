@@ -60,11 +60,24 @@ frappe.ui.form.on("BOM", {
 
 function show_cutting_columns(frm) {
 	const grid = frm.fields_dict.items && frm.fields_dict.items.grid;
-	if (!grid || !grid.update_docfield_property) return;
-	const show = frm.doc.custom_cutting_list ? 1 : 0;
-	const columns = ["custom_part_description", "custom_pieces", "custom_length", "custom_width"];
-	if (columns.every(field => cint((grid.get_docfield(field) || {}).in_list_view) === show)) return;
-	for (const field of columns) grid.update_docfield_property(field, "in_list_view", show);
+	if (!grid || !grid.setup_user_defined_columns) return;
+	const show = !!frm.doc.custom_cutting_list;
+	if (!grid.__jagadamba_columns) {
+		// The grid's columns come from each user's saved grid settings, falling back to the fields'
+		// in-list-view flags; for a cutting list both make way for these (10 column units at most).
+		const cutting = [["item_code", 2], ["custom_part_description", 2], ["custom_pieces", 1],
+			["custom_length", 1], ["custom_width", 1], ["qty", 2], ["uom", 1]];
+		const user_columns = grid.setup_user_defined_columns;
+		grid.setup_user_defined_columns = function () {
+			user_columns.call(this);
+			if (!this.frm || !this.frm.doc.custom_cutting_list) return;
+			this.user_defined_columns = cutting.map(([fieldname, columns]) => Object.assign({},
+				this.fields_map[fieldname] || frappe.meta.get_docfield(this.doctype, fieldname), {in_list_view: 1, columns}));
+		};
+		grid.__jagadamba_columns = {shown: false};
+	}
+	if (grid.__jagadamba_columns.shown === show) return;
+	grid.__jagadamba_columns.shown = show;
 	if (grid.reset_grid) grid.reset_grid();
 	else grid.refresh();
 }

@@ -84,8 +84,10 @@ async function show_item_code_rule(frm) {
 	}) : null;
 	if (frm.doc !== doc || doc.item_group !== group || doc.custom_types !== type) return;
 	const preview = response && response.message;
+	// Left editable: an empty read-only field is hidden, and the hint would not show. Whatever is
+	// typed is replaced on save unless it already follows the group's pattern.
 	frm.toggle_reqd("item_code", !preview);
-	frm.set_df_property("item_code", "read_only", preview ? 1 : 0);
+	frm.set_df_property("item_code", "placeholder", preview ? __("Generated on save") : "");
 	frm.set_df_property("item_code", "description",
 		preview ? __("Generated on save. Next: {0}", [preview.next]) : "");
 	if (preview && doc.item_code) await frm.set_value("item_code", "");

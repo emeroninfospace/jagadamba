@@ -7,7 +7,7 @@ const context = vm.createContext({console, Promise, WeakMap, Map, Set, setImmedi
 	flt: (value, digits) => digits == null ? Number(value || 0) : Number(Number(value || 0).toFixed(digits)), precision: () => 2, __: (value, args = []) => value.replace(/{(\d+)}/g, (_, i) => args[i]),
 	setTimeout: () => {},
 	frappe: {
-		provide: () => { context.jagadamba = {sales_flow: {}}; },
+		provide: ns => { let o = context; for (const k of ns.split('.')) o = (o[k] = o[k] || {}); },
 		call: async ({args}) => ({message: {
 			enable_estimation: args.type_name === 'Oil & Gas' ? 1 : 0,
 			show_additional_items: args.type_name === 'Trailers' ? 1 : 0,
@@ -20,7 +20,7 @@ const context = vm.createContext({console, Promise, WeakMap, Map, Set, setImmedi
 		}}},
 	},
 });
-for (const file of ['sales_flow', 'lead', 'opportunity', 'quotation', 'sales_order', 'prospect', 'purchase_order', 'item', 'bom']) {
+for (const file of ['sales_flow', 'lead', 'opportunity', 'quotation', 'sales_order', 'prospect', 'purchase_order', 'item', 'bom', 'dashboard_motion']) {
 	vm.runInContext(fs.readFileSync(`jagadamba/public/js/${file}.js`, 'utf8'), context);
 }
 function form(doctype, data, isNew=true) {
@@ -279,10 +279,10 @@ async function test(name, fn) { await fn(); assert.equal(pending.length,0,`${nam
 			await handlers['Item.item_group'][0](frm);
 			assert.equal(calls[0][0],'jagadamba.jagadamba.item_code.get_item_code_preview');
 			assert.deepEqual(JSON.parse(JSON.stringify(calls[0][1])),{item_group:'Pipes',item_type:'Trailers'});
-			assert.equal(reqd.item_code,false);assert.equal(props['item_code.read_only'],1);
+			assert.equal(reqd.item_code,false);assert.equal(props['item_code.placeholder'],'Generated on save');
 			assert.match(props['item_code.description'],/4040600069/);assert.equal(frm.doc.item_code,'');
 			frm.doc.item_group='Other';await handlers['Item.item_group'][0](frm);
-			assert.equal(reqd.item_code,true);assert.equal(props['item_code.read_only'],0);
+			assert.equal(reqd.item_code,true);assert.equal(props['item_code.placeholder'],'');
 			const typeless=form('Item',{item_group:'Pipes',item_code:'OWN'});typeless.set_df_property=()=>{};typeless.toggle_reqd=()=>{};
 			await handlers['Item.item_group'][0](typeless);assert.equal(typeless.doc.item_code,'OWN');assert.equal(calls.length,2,'no lookup without a Type');
 			const saved=form('Item',{item_group:'Pipes',custom_types:'Trailers',item_code:'4040600001'},false);
@@ -325,6 +325,19 @@ async function test(name, fn) { await fn(); assert.equal(pending.length,0,`${nam
 			assert.equal(frm.doc.enquiry_reference,'CRM-LEAD-1');
 		} finally {context.frappe.call=original;}
 	});
+	await test('bom grid: cutting columns replace the saved grid columns, within 10 units',async()=>{
+		const saved=[{fieldname:'item_code',columns:3},{fieldname:'description',columns:2},{fieldname:'qty',columns:2},{fieldname:'uom',columns:1}];
+		let resets=0;
+		const grid={doctype:'BOM Item',fields_map:{},setup_user_defined_columns(){this.user_defined_columns=saved;},reset_grid(){resets++;this.setup_user_defined_columns();}};
+		const frm=form('BOM',{custom_cutting_list:1});frm.fields_dict={items:{grid}};grid.frm=frm;
+		context.frappe.meta={get_docfield:(dt,f)=>({fieldname:f})};
+		await handlers['BOM.refresh'].at(-1)(frm);
+		assert.equal(JSON.stringify(grid.user_defined_columns.map(c=>c.fieldname)),JSON.stringify(['item_code','custom_part_description','custom_pieces','custom_length','custom_width','qty','uom']));
+		assert.equal(grid.user_defined_columns.reduce((sum,c)=>sum+c.columns,0),10);
+		await handlers['BOM.refresh'].at(-1)(frm);assert.equal(resets,1,'no redraw when nothing changes');
+		frm.doc.custom_cutting_list=0;await handlers['BOM.custom_cutting_list'][0](frm);
+		assert.equal(grid.user_defined_columns,saved,'other Types keep the saved columns');
+	});
 	await test('bom cutting line: server weight sets unit weight and qty',async()=>{
 		const original=context.frappe.call;const calls=[];
 		context.frappe.call=async({method,args})=>{calls.push([method,args]);return {message:{unit_weight:802.057,qty:1604.114}};};
@@ -341,6 +354,13 @@ async function test(name, fn) { await fn(); assert.equal(pending.length,0,`${nam
 			const lines=calls.length;row.custom_pieces=0;await handlers['BOM Item.custom_pieces'][0](frm,'BOM Item','b1');
 			assert.equal(calls.length,lines,'no pieces, no lookup');
 		} finally {context.frappe.call=original;}
+	});
+	await test('dashboard numbers count up keeping their format',async()=>{
+		const frame=context.jagadamba.dashboard.frame_text;
+		assert.equal(frame('AED 58.8K',0.5),'AED 29.4K');
+		assert.equal(frame('66.7%',0),'0.0%');assert.equal(frame('66.7%',1),'66.7%');
+		assert.equal(frame('1,234,000',0.5),'617,000');assert.equal(frame('-1.8K',0.5),'-0.9K');
+		assert.equal(frame('—',0.5),null);assert.equal(frame('0.00',0.5),null);assert.equal(frame('…',0),null);
 	});
 	console.log(`PASS: ${passed} sales-flow regression cases`);
 })().catch(error=>{console.error(error);process.exitCode=1;});

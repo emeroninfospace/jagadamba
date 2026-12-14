@@ -2,3 +2,4 @@
 // and browsers never keep running an old copy.
 import "./desk.js";
 import "./sales_flow.js";
+import "./dashboard_motion.js";
