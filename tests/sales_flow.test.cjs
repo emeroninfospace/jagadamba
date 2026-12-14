@@ -7,7 +7,7 @@ const context = vm.createContext({console, Promise, WeakMap, Map, Set, setImmedi
 	flt: (value, digits) => digits == null ? Number(value || 0) : Number(Number(value || 0).toFixed(digits)), precision: () => 2, __: (value, args = []) => value.replace(/{(\d+)}/g, (_, i) => args[i]),
 	setTimeout: () => {},
 	frappe: {
-		provide: () => { context.jagadamba = {sales_flow: {}}; },
+		provide: ns => { let o = context; for (const k of ns.split('.')) o = (o[k] = o[k] || {}); },
 		call: async ({args}) => ({message: {
 			enable_estimation: args.type_name === 'Oil & Gas' ? 1 : 0,
 			show_additional_items: args.type_name === 'Trailers' ? 1 : 0,
@@ -20,7 +20,7 @@ const context = vm.createContext({console, Promise, WeakMap, Map, Set, setImmedi
 		}}},
 	},
 });
-for (const file of ['sales_flow', 'lead', 'opportunity', 'quotation', 'sales_order', 'prospect', 'purchase_order', 'item', 'bom']) {
+for (const file of ['sales_flow', 'lead', 'opportunity', 'quotation', 'sales_order', 'prospect', 'purchase_order', 'item', 'bom', 'dashboard_motion']) {
 	vm.runInContext(fs.readFileSync(`jagadamba/public/js/${file}.js`, 'utf8'), context);
 }
 function form(doctype, data, isNew=true) {
@@ -354,6 +354,13 @@ async function test(name, fn) { await fn(); assert.equal(pending.length,0,`${nam
 			const lines=calls.length;row.custom_pieces=0;await handlers['BOM Item.custom_pieces'][0](frm,'BOM Item','b1');
 			assert.equal(calls.length,lines,'no pieces, no lookup');
 		} finally {context.frappe.call=original;}
+	});
+	await test('dashboard numbers count up keeping their format',async()=>{
+		const frame=context.jagadamba.dashboard.frame_text;
+		assert.equal(frame('AED 58.8K',0.5),'AED 29.4K');
+		assert.equal(frame('66.7%',0),'0.0%');assert.equal(frame('66.7%',1),'66.7%');
+		assert.equal(frame('1,234,000',0.5),'617,000');assert.equal(frame('-1.8K',0.5),'-0.9K');
+		assert.equal(frame('—',0.5),null);assert.equal(frame('0.00',0.5),null);assert.equal(frame('…',0),null);
 	});
 	console.log(`PASS: ${passed} sales-flow regression cases`);
 })().catch(error=>{console.error(error);process.exitCode=1;});
