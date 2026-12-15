@@ -838,3 +838,61 @@ class MaterialRequestFromBomTests(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+class CrmDashboardTests(unittest.TestCase):
+	def test_rates_round_and_survive_no_leads(self):
+		from jagadamba.jagadamba import crm_dashboard as crm
+		self.assertEqual(crm.rate(1, 3), 33.3)
+		self.assertEqual(crm.rate(5, 0), 0)
+
+	def test_dashboard_goes_first_once(self):
+		from jagadamba.jagadamba import crm_dashboard as crm
+		content = [{"id": "a", "type": "chart", "data": {"chart_name": "Territory Wise Sales", "col": 12}}]
+		updated = crm.with_dashboard(content)
+		self.assertEqual(updated[0]["data"]["custom_block_name"], "CRM Dashboard")
+		self.assertEqual(updated[2:], content)
+		self.assertIsNone(crm.with_dashboard(updated))
+
+	def test_workspace_gets_block_and_child_row_without_saving_the_doc(self):
+		from jagadamba.jagadamba import crm_dashboard as crm
+		api = crm.frappe
+		def exists(doctype, name=None):
+			return doctype != "Workspace Custom Block"
+		with patch.object(api.db, "exists", side_effect=exists), \
+			patch.object(api.db, "get_value", return_value='[{"id": "a", "type": "spacer", "data": {}}]'), \
+			patch.object(api.db, "set_value") as write, \
+			patch.object(api.db, "count", return_value=0), \
+			patch.object(api, "clear_cache", create=True), \
+			patch.object(api, "get_doc") as child:
+			crm.add_to_workspace()
+		self.assertEqual(write.call_args.args[:3][:2], ("Workspace", "CRM"))
+		self.assertIn("CRM Dashboard", write.call_args.args[3])
+		self.assertFalse(write.call_args.kwargs["update_modified"])
+		row = child.call_args.args[0]
+		self.assertEqual((row["parent"], row["parentfield"], row["custom_block_name"]), ("CRM", "custom_blocks", "CRM Dashboard"))
+		child.return_value.db_insert.assert_called_once()
+
+	def test_workspace_left_alone_when_block_present(self):
+		from jagadamba.jagadamba import crm_dashboard as crm
+		api = crm.frappe
+		present = '[{"type": "custom_block", "data": {"custom_block_name": "CRM Dashboard"}}]'
+		with patch.object(api.db, "exists", return_value=True), \
+			patch.object(api.db, "get_value", return_value=present), \
+			patch.object(api.db, "set_value") as write, \
+			patch.object(api, "clear_cache", create=True), \
+			patch.object(api, "get_doc") as child:
+			crm.add_to_workspace()
+		write.assert_not_called()
+		child.assert_not_called()
+
+	def test_fixture_block_is_exported_and_animated(self):
+		import json
+		import pathlib
+		base = pathlib.Path(__file__).resolve().parents[1] / "jagadamba"
+		blocks = {b["name"]: b for b in json.loads((base / "fixtures" / "custom_html_block.json").read_text())}
+		block = blocks["CRM Dashboard"]
+		self.assertIn("jagadamba.dashboard.enhance(root)", block["script"])
+		self.assertIn("crm_dashboard.get_crm_dashboard_data", block["script"])
+		self.assertIn('id="crCrmDashboard"', block["html"])
+		self.assertIn('"CRM Dashboard"', (base / "hooks.py").read_text())

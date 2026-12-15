@@ -3,6 +3,7 @@ import functools
 
 import frappe
 
+from jagadamba.jagadamba import crm_dashboard
 from jagadamba.jagadamba.type_settings import SALES_DOCTYPES, get_configuration
 
 MARKER = "jagadamba.setup_dynamic_estimation_v1"
@@ -65,6 +66,7 @@ def execute():
 	_enable_auto_item_code()
 	_fill_item_classification()
 	_setup_bom_cutting_list()
+	crm_dashboard.add_to_workspace()
 
 
 @_once(MARKER)
