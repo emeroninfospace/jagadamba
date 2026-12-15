@@ -1,6 +1,6 @@
 /* global frappe */
 // Motion and polish shared by the workspace dashboards (Custom HTML Blocks: Sales, Accounting,
-// Production, Project, HR). Each block's script calls jagadamba.dashboard.enhance(root_element)
+// Production, Project, HR, CRM). Each block's script calls jagadamba.dashboard.enhance(root_element)
 // once; this adds a stylesheet inside the block's shadow root and animates what the block renders:
 // cards and panels rise in, bars grow, KPI numbers count up. It never changes the data or the
 // block's own markup, and it stays still for people who ask their system for reduced motion.
@@ -10,8 +10,9 @@
 
 	// Bars each dashboard draws with an inline width (horizontal) or height (vertical).
 	const BARS_X = [".sl-funnel-fill", ".sl-bar-fill", ".ac-cat-bar", ".ac-aging-fill", ".jd-mini-bar-fill",
-		".jd-op-bar", ".pj-status-bar", ".pj-progress-fill"];
-	const BARS_Y = [".sl-trend-bar", ".ac-trend-bar"];
+		".jd-op-bar", ".pj-status-bar", ".pj-progress-fill", ".cr-funnel-fill", ".cr-bar-fill", ".cr-stack-seg",
+		".cr-team-meter i"];
+	const BARS_Y = [".sl-trend-bar", ".ac-trend-bar", ".cr-trend-bar"];
 	const COUNT_EXTRA = [".jd-vt-count"];
 
 	const css = (p, id) => {

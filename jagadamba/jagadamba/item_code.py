@@ -183,11 +183,12 @@ def create_item_groups():
 
 
 @frappe.whitelist()
-def get_item_group_tree_nodes(doctype, parent=None, **filters):
+def get_item_group_tree_nodes(doctype, parent="", **filters):
 	"""Item Group tree: the standard nodes, titled with their Item Code Prefix when they have one."""
 	from frappe.desk.treeview import get_children
 
-	nodes = get_children(doctype, parent, **filters)
+	# get_children types parent as str; the tree's first call sends none.
+	nodes = get_children(doctype, parent or "", **filters)
 	names = [node.get("value") for node in nodes]
 	prefixes = dict(frappe.get_all("Item Group", filters={"name": ["in", names], PREFIX_FIELD: ["is", "set"]},
 		fields=["name", PREFIX_FIELD], as_list=True)) if names else {}
