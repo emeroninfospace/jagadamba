@@ -644,6 +644,15 @@ class ItemCodeTests(unittest.TestCase):
 		self.assertEqual([n["value"] for n in nodes], ["MS Sheet & Plate", "Finished Goods"])
 		treeview.get_children.assert_called_once_with("Item Group", "HR/CR SHEET & PLATE", is_root=0)
 
+	def test_item_group_tree_root_call_without_parent(self):
+		treeview = types.ModuleType("frappe.desk.treeview")
+		treeview.get_children = Mock(return_value=[])
+		with patch.dict(sys.modules, {"frappe.desk": types.ModuleType("frappe.desk"), "frappe.desk.treeview": treeview}):
+			self.module.get_item_group_tree_nodes("Item Group", is_root=1)
+			self.module.get_item_group_tree_nodes("Item Group", None, is_root=1)
+		for call in treeview.get_children.call_args_list:
+			self.assertEqual(call.args[1], "", "frappe's get_children rejects parent=None")
+
 	def test_classification_query_walks_the_tree(self):
 		subs = [Doc(name="MS Sheet & Plate", parent_item_group="HR/CR SHEET & PLATE"),
 			Doc(name="TOOLS", parent_item_group="TOOLS, MACHINING"), Doc(name="NUT", parent_item_group="FASTENERS")]
