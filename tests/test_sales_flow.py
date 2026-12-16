@@ -1076,3 +1076,37 @@ class MultiLevelBomTests(unittest.TestCase):
 	def test_draft_is_refused(self):
 		with self.assertRaises(ValueError):
 			self.run_button("Draft", docstatus=0)
+
+
+class SubAssemblyDetailsTests(unittest.TestCase):
+	def test_materials_and_documents_of_a_sub_assembly_bom(self):
+		from jagadamba.jagadamba import bom_sub_assembly as sub
+		api = sub.frappe
+		bom = Doc(name="BOM-2050100001-005", item="2050100001", quantity=1, custom_drawing="DRW-2026-0007", items=[
+			Doc(item_code="4010100008", description="<div><p>MS Sheet ST-52,\n 3.5mm</p></div>", item_name="MS Sheet", bom_no=None),
+			Doc(item_code="4020700017", description="", item_name="European I-Beam IPE550", bom_no="BOM-4020700017-001"),
+		])
+		bom.check_permission = Mock()
+		drawing = Doc(name="DRW-2026-0007", drawing_no="TT-18M-CH-01", revision_no="2", drawing_attachments=[
+			Doc(file="/private/files/chassis.pdf", file_name="chassis.pdf", role=None),
+			Doc(file="/private/files/costing.xlsx", file_name="costing.xlsx", role="Management"),
+		])
+		def get_all(doctype, filters=None, fields=None, pluck=None, order_by=None):
+			if doctype == "File":
+				return [Doc(file_name="cutting-list.xlsx", file_url="/private/files/cutting-list.xlsx")]
+			return ["DRW-2026-0007"]  # Documents pointing at the BOM: the same drawing, listed once
+		with patch.object(api, "get_doc", side_effect=lambda dt, name: bom if dt == "BOM" else drawing), \
+			patch.object(api, "get_all", create=True, side_effect=get_all), \
+			patch.object(api, "get_roles", create=True, return_value=["Design Engineer"]), \
+			patch.object(api.db, "exists", return_value=True), \
+			patch.object(api.db, "table_exists", create=True, return_value=True), \
+			patch.object(api, "has_permission", return_value=True):
+			data = sub.get_sub_assembly_details("BOM-2050100001-005")
+		bom.check_permission.assert_called_once_with("read")
+		self.assertEqual([(m["item_code"], m["description"], m["bom_no"]) for m in data["materials"]], [
+			("4010100008", "MS Sheet ST-52, 3.5mm", ""), ("4020700017", "European I-Beam IPE550", "BOM-4020700017-001")])
+		self.assertEqual([(d["label"], d["url"]) for d in data["documents"]], [
+			("cutting-list.xlsx", "/private/files/cutting-list.xlsx"),
+			("DRW-2026-0007 TT-18M-CH-01 Rev 2", "/app/documents/DRW-2026-0007"),
+			("chassis.pdf", "/private/files/chassis.pdf"),
+		], "the Management-only file is left out")

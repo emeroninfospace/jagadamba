@@ -119,3 +119,56 @@ async function update_cutting_line(frm, cdt, cdn) {
 		await frappe.model.set_value(cdt, cdn, "qty", flt(result.qty, precision("qty", row)));
 	}
 }
+
+// Sub-assembly lines: the row form shows the line's BOM, i.e. its materials (item code and
+// description) and its documents (files on that BOM, its drawings and their files).
+frappe.provide("jagadamba.bom");
+
+jagadamba.bom.sub_assembly_html = function (data) {
+	const esc = (value) => frappe.utils.escape_html(value == null ? "" : String(value));
+	const link = (url, label) => `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(label)}</a>`;
+	const route = (doctype, name) => `/app/${frappe.router.slug(doctype)}/${encodeURIComponent(name)}`;
+	const materials = (data.materials || []).map((row) => `<tr>
+			<td style="white-space:nowrap">${link(route("Item", row.item_code), row.item_code)}${row.bom_no
+				? `<div class="text-muted small">${__("Sub-assembly")}: ${link(route("BOM", row.bom_no), row.bom_no)}</div>` : ""}</td>
+			<td>${esc(row.description)}</td>
+		</tr>`).join("");
+	const documents = (data.documents || []).map((doc) =>
+		`<li>${link(doc.url, doc.label)} <span class="text-muted small">${esc(doc.source)}</span></li>`).join("");
+	return `<div class="jagadamba-sub-assembly">
+		<p class="text-muted small" style="margin-bottom:8px">${__("Materials of {0} (for {1} {2})",
+			[link(route("BOM", data.bom), data.bom), esc(data.quantity), esc(data.item)])}</p>
+		${materials ? `<table class="table table-bordered table-sm" style="margin-bottom:12px">
+			<thead><tr><th style="width:30%">${__("Item Code")}</th><th>${__("Description")}</th></tr></thead>
+			<tbody>${materials}</tbody></table>` : `<p class="text-muted">${__("This BOM has no materials.")}</p>`}
+		<div class="text-muted small" style="font-weight:600;margin-bottom:4px">${__("Documents")}</div>
+		${documents ? `<ul style="padding-left:18px;margin:0">${documents}</ul>`
+			: `<p class="text-muted small">${__("No documents attached to this BOM.")}</p>`}
+	</div>`;
+};
+
+function show_sub_assembly(frm, cdt, cdn) {
+	const row = locals[cdt] && locals[cdt][cdn];
+	const grid = frm.fields_dict.items && frm.fields_dict.items.grid;
+	const grid_row = grid && grid.grid_rows_by_docname && grid.grid_rows_by_docname[cdn];
+	const field = grid_row && grid_row.grid_form && grid_row.grid_form.fields_dict.custom_sub_assembly_details;
+	if (!row || !field) return;
+	const bom_no = row.bom_no;
+	if (!bom_no) {
+		field.$wrapper.empty();
+		return;
+	}
+	field.$wrapper.html(`<p class="text-muted small">${__("Loading {0}...", [frappe.utils.escape_html(bom_no)])}</p>`);
+	return frappe.call({
+		method: "jagadamba.jagadamba.bom_sub_assembly.get_sub_assembly_details",
+		args: { bom_no },
+	}).then((r) => {
+		// The line may have moved to another BOM while this one loaded.
+		if (r && r.message && row.bom_no === bom_no) field.$wrapper.html(jagadamba.bom.sub_assembly_html(r.message));
+	});
+}
+
+frappe.ui.form.on("BOM Item", {
+	form_render: show_sub_assembly,
+	bom_no: show_sub_assembly,
+});

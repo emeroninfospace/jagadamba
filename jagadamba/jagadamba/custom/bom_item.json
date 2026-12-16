@@ -96,6 +96,28 @@
    "precision": "3",
    "non_negative": 1,
    "description": "Per piece. Worked out from the dimensions (plate: L x W x T x 7.85, section: length x the Item's kg/m); type it when there are no dimensions."
+  },
+  {
+   "dt": "BOM Item",
+   "doctype": "Custom Field",
+   "modified": "2026-12-16 14:00:00",
+   "name": "BOM Item-custom_sub_assembly_section",
+   "fieldname": "custom_sub_assembly_section",
+   "label": "Sub-Assembly BOM",
+   "fieldtype": "Section Break",
+   "insert_after": "is_stock_item",
+   "collapsible": 0,
+   "depends_on": "eval:doc.bom_no"
+  },
+  {
+   "dt": "BOM Item",
+   "doctype": "Custom Field",
+   "modified": "2026-12-16 14:00:00",
+   "name": "BOM Item-custom_sub_assembly_details",
+   "fieldname": "custom_sub_assembly_details",
+   "label": "Sub-Assembly Details",
+   "fieldtype": "HTML",
+   "insert_after": "custom_sub_assembly_section"
   }
  ],
  "custom_perms": [],
