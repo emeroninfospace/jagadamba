@@ -825,10 +825,21 @@ class MaterialRequestFromBomTests(unittest.TestCase):
 		from jagadamba.jagadamba import api
 		mr = Doc(items=[])
 		mr.append = lambda table, row: mr[table].append(row)
+		bom.check_permission = Mock()
 		with patch.object(api.frappe, "get_doc", return_value=bom), \
 			patch.object(api.frappe, "new_doc", create=True, return_value=mr):
 			api.create_material_request_from_bom("BOM-0001")
 		return mr["items"]
+
+	def test_users_without_material_request_access_are_refused(self):
+		from jagadamba.jagadamba import api
+		def no_access(doctype, ptype=None, throw=False, **kw):
+			raise api.frappe.PermissionError(f"No {ptype} permission on {doctype}")
+		with patch.object(api.frappe, "has_permission", side_effect=no_access), \
+			patch.object(api.frappe, "new_doc", create=True) as new_doc:
+			with self.assertRaises(PermissionError):
+				api.create_material_request_from_bom("BOM-0001")
+		new_doc.assert_not_called()
 
 	def test_requests_exploded_raw_materials_once_per_item(self):
 		bom = Bom(company="Jagadamba", project=None, items=[Doc(item_code="SFG-CHASSIS")], exploded_items=[

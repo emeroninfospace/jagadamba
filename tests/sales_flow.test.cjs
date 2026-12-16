@@ -390,5 +390,17 @@ async function test(name, fn) { await fn(); assert.equal(pending.length,0,`${nam
 			assert.deepEqual(JSON.parse(JSON.stringify(calls[1])),['Form','BOM Creator','TRAILER-V2']);
 		} finally {context.frappe.call=original;}
 	});
+	await test('bom: Material Request button only for roles that can create one',async()=>{
+		const buttons=frm=>{const added=[];frm.add_custom_button=(label,fn,group)=>added.push(`${group}/${label}`);return added;};
+		const original=context.frappe.model;
+		try {
+			for (const [allowed,expected] of [[false,[]],[true,['Create/Material Request']]]) {
+				context.frappe.model={can_create:doctype=>doctype==='Material Request'&&allowed};
+				const frm=form('BOM',{name:'BOM-1050400001-001',docstatus:0},false);const added=buttons(frm);
+				await handlers['BOM.refresh'][0](frm);
+				assert.deepEqual(JSON.parse(JSON.stringify(added)),expected);
+			}
+		} finally {context.frappe.model=original;}
+	});
 	console.log(`PASS: ${passed} sales-flow regression cases`);
 })().catch(error=>{console.error(error);process.exitCode=1;});

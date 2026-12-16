@@ -137,7 +137,9 @@ def create_project_budget(project):
 
 @frappe.whitelist()
 def create_material_request_from_bom(bom):
+	frappe.has_permission("Material Request", "create", throw=True)
 	bom_doc = frappe.get_doc("BOM", bom)
+	bom_doc.check_permission("read")
 
 	if not bom_doc.items:
 		frappe.throw(_("BOM {0} has no items to request.").format(bom))
