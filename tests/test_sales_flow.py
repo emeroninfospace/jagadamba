@@ -1110,3 +1110,22 @@ class SubAssemblyDetailsTests(unittest.TestCase):
 			("DRW-2026-0007 TT-18M-CH-01 Rev 2", "/app/documents/DRW-2026-0007"),
 			("chassis.pdf", "/private/files/chassis.pdf"),
 		], "the Management-only file is left out")
+
+
+class BomDescriptionTests(unittest.TestCase):
+	def test_description_field_sits_under_item_and_is_read_only(self):
+		import json
+		import pathlib
+		path = pathlib.Path(__file__).resolve().parents[1] / "jagadamba" / "jagadamba" / "custom" / "bom.json"
+		field = next(c for c in json.loads(path.read_text())["custom_fields"] if c["fieldname"] == "custom_item_description")
+		self.assertEqual((field["insert_after"], field["fetch_from"], field["read_only"], field["fieldtype"]),
+			("item", "item.description", 1, "Text Editor"))
+
+	def test_existing_boms_filled_once_from_their_description(self):
+		from jagadamba.patches import setup_estimation
+		api = setup_estimation.frappe
+		with patch.object(api.db, "exists", return_value=False), patch.object(api.db, "sql") as sql, \
+			patch.object(api, "get_doc") as log:
+			setup_estimation._fill_bom_item_description()
+		self.assertIn("SET custom_item_description = description", sql.call_args.args[0])
+		log.assert_called_once_with({"doctype": "Patch Log", "patch": setup_estimation.BOM_ITEM_DESCRIPTION_MARKER})
