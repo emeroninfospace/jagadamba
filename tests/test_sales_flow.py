@@ -993,12 +993,28 @@ class BomCreatorCopyTests(unittest.TestCase):
 			return boms[name]
 		boms["BOM-TRAILER"].check_permission = Mock()
 		boms["BOM-TRAILER"].docstatus = 1
+		boms["BOM-TRAILER"].project = "OLD-PROJECT"
 		with patch.object(api, "get_doc", side_effect=get_doc):
-			name = self.module.create_from_previous("TRAILER-V2", "Jagadamba", "NEW-TRAILER", 2, "Previous BOM", "BOM-TRAILER")
+			name = self.module.create_from_previous("TRAILER-V2", "Jagadamba", "NEW-TRAILER", 2, "Previous BOM", "BOM-TRAILER",
+				project="NEW-PROJECT")
+		self.assertEqual(created.data["project"], "NEW-PROJECT", "never the previous BOM's project")
 		self.assertEqual(name, "TRAILER-V2")
 		created.insert.assert_called_once()
 		self.assertEqual((created.data["doctype"], created.data["item_code"], created.data["qty"]), ("BOM Creator", "NEW-TRAILER", 2))
 		self.assertEqual(created.data["items"][0]["qty"], 2)
+
+	def test_copy_without_a_project_links_to_none(self):
+		boms = self.boms()
+		created = Mock()
+		boms["BOM-TRAILER"].update(check_permission=Mock(), docstatus=1, project="OLD-PROJECT")
+		def get_doc(arg, name=None):
+			if isinstance(arg, dict):
+				created.data = arg
+				return created
+			return boms[name]
+		with patch.object(self.module.frappe, "get_doc", side_effect=get_doc):
+			self.module.create_from_previous("TRAILER-V2", "Jagadamba", "NEW-TRAILER", 1, "Previous BOM", "BOM-TRAILER")
+		self.assertIsNone(created.data["project"])
 
 	def test_create_from_previous_needs_a_source(self):
 		with self.assertRaises(ValueError):

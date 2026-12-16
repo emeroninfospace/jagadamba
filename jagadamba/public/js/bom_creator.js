@@ -69,6 +69,14 @@ jagadamba.bom_creator.new_entry = function (frm, preset) {
 			{ label: __("Quantity"), fieldtype: "Float", fieldname: "qty", reqd: 1, default: 1.0 },
 			{ fieldtype: "Section Break" },
 			{
+				label: __("Project"),
+				fieldtype: "Link",
+				fieldname: "project",
+				options: "Project",
+				description: __("The new BOMs are linked to this project; nothing is taken from the previous one."),
+			},
+			{ fieldtype: "Section Break" },
+			{
 				label: __("Currency"),
 				fieldtype: "Link",
 				fieldname: "currency",
@@ -85,7 +93,7 @@ jagadamba.bom_creator.new_entry = function (frm, preset) {
 			if (!values.source_type) {
 				// Same as ERPNext's own dialog: an empty BOM Creator.
 				const doc = { doctype: "BOM Creator" };
-				for (const key of ["name", "company", "item_code", "qty", "currency", "conversion_rate"]) doc[key] = values[key];
+				for (const key of ["name", "company", "item_code", "qty", "currency", "conversion_rate", "project"]) doc[key] = values[key];
 				frappe.db.insert(doc).then((saved) => frappe.set_route("Form", saved.doctype, saved.name));
 				return;
 			}
@@ -98,6 +106,7 @@ jagadamba.bom_creator.new_entry = function (frm, preset) {
 					qty: values.qty,
 					currency: values.currency,
 					conversion_rate: values.conversion_rate,
+					project: values.project,
 					source_type: values.source_type,
 					source,
 				},
