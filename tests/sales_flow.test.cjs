@@ -22,6 +22,7 @@ const context = vm.createContext({console, Promise, WeakMap, Map, Set, setImmedi
 });
 // ERPNext's own BOM Creator script runs before ours and registers its dialog.
 handlers['BOM Creator.make_new_entry'] = [() => { throw new Error("ERPNext's dialog should be replaced"); }];
+handlers['BOM Creator.create_multi_level_bom'] = [() => { throw new Error("ERPNext's stale-copy call should be replaced"); }];
 for (const file of ['sales_flow', 'lead', 'opportunity', 'quotation', 'sales_order', 'prospect', 'purchase_order', 'item', 'bom', 'bom_creator', 'dashboard_motion']) {
 	vm.runInContext(fs.readFileSync(`jagadamba/public/js/${file}.js`, 'utf8'), context);
 }
@@ -390,6 +391,18 @@ async function test(name, fn) { await fn(); assert.equal(pending.length,0,`${nam
 			assert.ok('project' in calls[0][1],'project picked in the dialog is sent');
 			assert.ok(dialog.fields_dict.project,'dialog has a Project field');
 			assert.deepEqual(JSON.parse(JSON.stringify(calls[1])),['Form','BOM Creator','TRAILER-V2']);
+		} finally {context.frappe.call=original;}
+	});
+	await test('bom creator: Create Multi-level BOM asks the server by name and reloads',async()=>{
+		assert.equal(handlers['BOM Creator.create_multi_level_bom'].length,1,'only our handler runs');
+		const original=context.frappe.call;const calls=[];const shown=[];
+		context.frappe.call=({method,args})=>{calls.push([method,args]);return Promise.resolve({message:{status:'Completed',boms:['BOM-45-003']}});};
+		context.frappe.msgprint=m=>shown.push(m);context.frappe.utils={escape_html:v=>v};
+		try {
+			const frm=form('BOM Creator',{name:'test8393',docstatus:1},false);let reloads=0;frm.reload_doc=()=>reloads++;
+			await handlers['BOM Creator.create_multi_level_bom'][0](frm);
+			assert.deepEqual(JSON.parse(JSON.stringify(calls)),[['jagadamba.jagadamba.bom_creator.create_multi_level_boms',{name:'test8393'}]]);
+			assert.match(shown[0].message,/BOM-45-003/);assert.equal(reloads,1);
 		} finally {context.frappe.call=original;}
 	});
 	await test('bom: Material Request button only for roles that can create one',async()=>{

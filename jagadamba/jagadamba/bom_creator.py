@@ -111,3 +111,19 @@ def create_from_previous(name, company, item_code, qty, source_type, source, cur
 	})
 	doc.insert()
 	return doc.name
+
+
+@frappe.whitelist()
+def create_multi_level_boms(name):
+	"""Create Multi-level BOM, from the saved BOM Creator rather than the copy open in the browser:
+	submitting already starts the BOM creation, which updates the BOM Creator, so the open copy is
+	out of date and ERPNext's own call stops with "Document has been modified after you have opened
+	it". Returns the status and the BOMs made so far."""
+	doc = frappe.get_doc("BOM Creator", name)
+	doc.check_permission("submit")
+	if doc.docstatus != 1:
+		frappe.throw(_("Submit the BOM Creator first; submitting creates its BOMs"))
+	boms = frappe.get_all("BOM", filters={"bom_creator": name, "docstatus": 1}, pluck="name", order_by="creation")
+	if doc.status not in ("Completed", "In Progress"):
+		doc.enqueue_create_boms()
+	return {"status": doc.status, "boms": boms}

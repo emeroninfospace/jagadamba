@@ -146,10 +146,38 @@ jagadamba.bom_creator.new_entry = function (frm, preset) {
 
 // Our dialog replaces ERPNext's, which would otherwise open as well.
 frappe.ui.form.off("BOM Creator", "make_new_entry");
+// ERPNext's Create Multi-level BOM sends the open copy, which submitting has already made stale.
+frappe.ui.form.off("BOM Creator", "create_multi_level_bom");
 
 frappe.ui.form.on("BOM Creator", {
 	make_new_entry(frm) {
 		jagadamba.bom_creator.new_entry(frm);
+	},
+
+	create_multi_level_bom(frm) {
+		return frappe
+			.call({
+				method: "jagadamba.jagadamba.bom_creator.create_multi_level_boms",
+				args: { name: frm.doc.name },
+				freeze: true,
+			})
+			.then((r) => {
+				const { status, boms } = r.message || {};
+				const list = (boms || []).map((b) => `<a href="/app/bom/${encodeURIComponent(b)}">${frappe.utils.escape_html(b)}</a>`).join(", ");
+				if (status === "Completed") {
+					frappe.msgprint({ title: __("BOMs already created"), indicator: "green", message: list });
+				} else if (status === "In Progress") {
+					frappe.show_alert({ message: __("BOMs are being created; refresh in a moment."), indicator: "blue" });
+				}
+				frm.reload_doc();
+			});
+	},
+
+	// Submitting starts the BOM creation in the background; show its result once it is done.
+	after_submit(frm) {
+		setTimeout(() => {
+			if (cur_frm === frm && frm.doc.docstatus === 1) frm.reload_doc();
+		}, 4000);
 	},
 
 	refresh(frm) {

@@ -1047,3 +1047,32 @@ class DesignMaterialRequestTests(unittest.TestCase):
 		self.assertEqual(sorted(s["state"] for s in flow["states"] if s["allow_edit"] == "Design Engineer"), ["Draft", "Rejected"])
 		self.assertEqual(sorted((t["state"], t["action"]) for t in flow["transitions"] if t["allowed"] == "Design Engineer"),
 			[("Draft", "Submit for First Release"), ("Rejected", "Submit for First Release")])
+
+
+class MultiLevelBomTests(unittest.TestCase):
+	def run_button(self, status, docstatus=1):
+		from jagadamba.jagadamba import bom_creator
+		doc = Mock(docstatus=docstatus, status=status)
+		with patch.object(bom_creator.frappe, "get_doc", return_value=doc), \
+			patch.object(bom_creator.frappe, "get_all", create=True, return_value=["BOM-45-003"]):
+			result = bom_creator.create_multi_level_boms("test8393")
+		return doc, result
+
+	def test_completed_creator_lists_its_boms_without_creating_again(self):
+		doc, result = self.run_button("Completed")
+		doc.check_permission.assert_called_once_with("submit")
+		doc.enqueue_create_boms.assert_not_called()
+		self.assertEqual(result, {"status": "Completed", "boms": ["BOM-45-003"]})
+
+	def test_running_creation_is_not_started_twice(self):
+		doc, _ = self.run_button("In Progress")
+		doc.enqueue_create_boms.assert_not_called()
+
+	def test_failed_or_pending_creation_starts_from_the_saved_document(self):
+		for status in ("Submitted", "Failed"):
+			doc, _ = self.run_button(status)
+			doc.enqueue_create_boms.assert_called_once()
+
+	def test_draft_is_refused(self):
+		with self.assertRaises(ValueError):
+			self.run_button("Draft", docstatus=0)
