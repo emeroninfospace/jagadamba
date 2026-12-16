@@ -122,6 +122,7 @@ doctype_js = {
 	"Sales Order": "public/js/sales_order.js",
 	"Project": "public/js/project.js",
 	"BOM": "public/js/bom.js",
+	"BOM Creator": "public/js/bom_creator.js",
 	"Purchase Order": "public/js/purchase_order.js",
 	"Prospect": "public/js/prospect.js",
 	"Item": "public/js/item.js",

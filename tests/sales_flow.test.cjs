@@ -17,10 +17,12 @@ const context = vm.createContext({console, Promise, WeakMap, Map, Set, setImmedi
 			for (const [name, handler] of Object.entries(events)) {
 				(handlers[`${doctype}.${name}`] ||= []).push(handler);
 			}
-		}}},
+		}, off: (doctype, name) => { handlers[`${doctype}.${name}`] = []; }}},
 	},
 });
-for (const file of ['sales_flow', 'lead', 'opportunity', 'quotation', 'sales_order', 'prospect', 'purchase_order', 'item', 'bom', 'dashboard_motion']) {
+// ERPNext's own BOM Creator script runs before ours and registers its dialog.
+handlers['BOM Creator.make_new_entry'] = [() => { throw new Error("ERPNext's dialog should be replaced"); }];
+for (const file of ['sales_flow', 'lead', 'opportunity', 'quotation', 'sales_order', 'prospect', 'purchase_order', 'item', 'bom', 'bom_creator', 'dashboard_motion']) {
 	vm.runInContext(fs.readFileSync(`jagadamba/public/js/${file}.js`, 'utf8'), context);
 }
 function form(doctype, data, isNew=true) {
@@ -361,6 +363,32 @@ async function test(name, fn) { await fn(); assert.equal(pending.length,0,`${nam
 		assert.equal(frame('66.7%',0),'0.0%');assert.equal(frame('66.7%',1),'66.7%');
 		assert.equal(frame('1,234,000',0.5),'617,000');assert.equal(frame('-1.8K',0.5),'-0.9K');
 		assert.equal(frame('—',0.5),null);assert.equal(frame('0.00',0.5),null);assert.equal(frame('…',0),null);
+	});
+	await test('bom creator: one dialog, with the copy-from options',async()=>{
+		assert.equal(handlers['BOM Creator.make_new_entry'].length,1,'only our dialog opens');
+		const shown=[];
+		context.frappe.defaults={get_user_default:()=> 'Jagadamba',get_global_default:()=> 'AED'};
+		context.frappe.ui.Dialog=class{constructor(opts){this.opts=opts;this.values={};this.fields_dict={};
+			for(const f of opts.fields)if(f.fieldname)this.fields_dict[f.fieldname]={df:f};}
+			show(){shown.push(this);}get_value(k){return this.values[k];}set_values(v){Object.assign(this.values,v);}hide(){}};
+		const gets=[];context.frappe.db.get_value=async(doctype,name,fields)=>{gets.push([doctype,name,fields]);return {message:{item_code:'OLD-TRAILER',qty:2,company:'Jagadamba'}};};
+		const original=context.frappe.call;const calls=[];
+		context.frappe.call=({method,args})=>{calls.push([method,args]);return Promise.resolve({message:'TRAILER-V2'});};
+		context.frappe.set_route=(...route)=>calls.push(route);
+		try {
+			await handlers['BOM Creator.make_new_entry'][0](form('BOM Creator',{}));
+			const dialog=shown[0];
+			assert.deepEqual(dialog.fields_dict.source_type.df.options.split('\n'),['','Previous BOM','Previous BOM Creator']);
+			dialog.values={source_type:'Previous BOM Creator',previous_bom_creator:'0CS-STD-027'};
+			dialog.fields_dict.previous_bom_creator.df.onchange();await new Promise(r=>setImmediate(r));
+			assert.deepEqual(JSON.parse(JSON.stringify(gets[0])),['BOM Creator','0CS-STD-027',['item_code','qty','company','currency','conversion_rate']]);
+			assert.equal(dialog.values.item_code,'OLD-TRAILER');assert.equal(dialog.values.qty,2);
+			dialog.opts.primary_action({...dialog.values,name:'TRAILER-V2',item_code:'NEW-TRAILER',qty:1,company:'Jagadamba',currency:'AED',conversion_rate:1});
+			await new Promise(r=>setImmediate(r));
+			assert.equal(calls[0][0],'jagadamba.jagadamba.bom_creator.create_from_previous');
+			assert.equal(calls[0][1].source,'0CS-STD-027');assert.equal(calls[0][1].item_code,'NEW-TRAILER');
+			assert.deepEqual(JSON.parse(JSON.stringify(calls[1])),['Form','BOM Creator','TRAILER-V2']);
+		} finally {context.frappe.call=original;}
 	});
 	console.log(`PASS: ${passed} sales-flow regression cases`);
 })().catch(error=>{console.error(error);process.exitCode=1;});
