@@ -15,6 +15,9 @@ REMOVE_QUOTATION_PRICING_MARKER = "jagadamba.remove_quotation_pricing_v1"
 AUTO_ITEM_CODE_MARKER = "jagadamba.auto_item_code_v1"
 ITEM_CLASSIFICATION_MARKER = "jagadamba.item_classification_fields_v1"
 BOM_CUTTING_LIST_MARKER = "jagadamba.bom_cutting_list_v1"
+DESIGN_MATERIAL_REQUEST_MARKER = "jagadamba.design_engineer_material_request_v1"
+# Design Engineers raise Material Requests from their BOMs; the approval workflow takes it from there.
+DESIGN_MATERIAL_REQUEST_RIGHTS = ("read", "write", "create", "print", "email", "report")
 # Types whose store items are coded from the classification sheet on first migrate.
 AUTO_ITEM_CODE_TYPES = ("Trailers",)
 # Types that quote manufactured jobs and get the Quotation Costing sheet on first migrate.
@@ -66,6 +69,7 @@ def execute():
 	_enable_auto_item_code()
 	_fill_item_classification()
 	_setup_bom_cutting_list()
+	_allow_design_material_requests()
 	crm_dashboard.add_to_workspace()
 
 
@@ -184,3 +188,16 @@ def _setup_bom_cutting_list():
 	if frappe.db.exists("Custom Field", "BOM-custom_vehicle_type"):
 		frappe.delete_doc("Custom Field", "BOM-custom_vehicle_type", ignore_permissions=True, force=True)
 		frappe.clear_cache(doctype="BOM")
+
+
+@_once(DESIGN_MATERIAL_REQUEST_MARKER)
+def _allow_design_material_requests():
+	"""Gives Design Engineer the Material Request rights above, without submit, cancel or delete.
+	add_permission first copies the standard permissions into custom ones when there are none."""
+	from frappe.permissions import add_permission, update_permission_property
+
+	if not frappe.db.exists("Role", "Design Engineer"):
+		return
+	add_permission("Material Request", "Design Engineer", 0)
+	for right in DESIGN_MATERIAL_REQUEST_RIGHTS:
+		update_permission_property("Material Request", "Design Engineer", 0, right, 1)

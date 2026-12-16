@@ -825,10 +825,21 @@ class MaterialRequestFromBomTests(unittest.TestCase):
 		from jagadamba.jagadamba import api
 		mr = Doc(items=[])
 		mr.append = lambda table, row: mr[table].append(row)
+		bom.check_permission = Mock()
 		with patch.object(api.frappe, "get_doc", return_value=bom), \
 			patch.object(api.frappe, "new_doc", create=True, return_value=mr):
 			api.create_material_request_from_bom("BOM-0001")
 		return mr["items"]
+
+	def test_users_without_material_request_access_are_refused(self):
+		from jagadamba.jagadamba import api
+		def no_access(doctype, ptype=None, throw=False, **kw):
+			raise api.frappe.PermissionError(f"No {ptype} permission on {doctype}")
+		with patch.object(api.frappe, "has_permission", side_effect=no_access), \
+			patch.object(api.frappe, "new_doc", create=True) as new_doc:
+			with self.assertRaises(PermissionError):
+				api.create_material_request_from_bom("BOM-0001")
+		new_doc.assert_not_called()
 
 	def test_requests_exploded_raw_materials_once_per_item(self):
 		bom = Bom(company="Jagadamba", project=None, items=[Doc(item_code="SFG-CHASSIS")], exploded_items=[
@@ -992,3 +1003,31 @@ class BomCreatorCopyTests(unittest.TestCase):
 	def test_create_from_previous_needs_a_source(self):
 		with self.assertRaises(ValueError):
 			self.module.create_from_previous("X", "Jagadamba", "NEW-TRAILER", 1, "", "")
+
+
+class DesignMaterialRequestTests(unittest.TestCase):
+	def test_design_engineer_gets_material_request_rights_once_without_submit(self):
+		from jagadamba.patches import setup_estimation
+		api = setup_estimation.frappe
+		permissions = types.ModuleType("frappe.permissions")
+		permissions.add_permission = Mock()
+		permissions.update_permission_property = Mock()
+		with patch.dict(sys.modules, {"frappe.permissions": permissions}), \
+			patch.object(api.db, "exists", side_effect=lambda dt, name: dt == "Role"), \
+			patch.object(api, "get_doc") as log:
+			setup_estimation._allow_design_material_requests()
+		permissions.add_permission.assert_called_once_with("Material Request", "Design Engineer", 0)
+		rights = [c.args[3] for c in permissions.update_permission_property.call_args_list]
+		self.assertEqual(rights, ["read", "write", "create", "print", "email", "report"])
+		self.assertNotIn("submit", rights)
+		log.assert_called_once_with({"doctype": "Patch Log", "patch": setup_estimation.DESIGN_MATERIAL_REQUEST_MARKER})
+
+	def test_workflow_lets_design_engineer_edit_and_send_drafts_only(self):
+		import json
+		import pathlib
+		path = pathlib.Path(__file__).resolve().parents[1] / "jagadamba" / "fixtures" / "workflow.json"
+		flow = next(w for w in json.loads(path.read_text()) if w["name"] == "Material Request Approval")
+		self.assertEqual(flow["states"][0]["allow_edit"], "Project Engineer", "default state row unchanged")
+		self.assertEqual(sorted(s["state"] for s in flow["states"] if s["allow_edit"] == "Design Engineer"), ["Draft", "Rejected"])
+		self.assertEqual(sorted((t["state"], t["action"]) for t in flow["transitions"] if t["allowed"] == "Design Engineer"),
+			[("Draft", "Submit for First Release"), ("Rejected", "Submit for First Release")])

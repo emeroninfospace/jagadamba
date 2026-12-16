@@ -1,6 +1,9 @@
 frappe.ui.form.on("BOM", {
 	refresh: function (frm) {
-		if (frm.doc.docstatus === 0 || (frm.doc.docstatus === 1 && frm.doc.is_active)) {
+		// Only for roles that may raise a Material Request; for others its form cannot open
+		// ("Page material-request not found").
+		const bom_open = frm.doc.docstatus === 0 || (frm.doc.docstatus === 1 && frm.doc.is_active);
+		if (bom_open && frappe.model.can_create("Material Request")) {
 			frm.add_custom_button(
 				__("Material Request"),
 				function () {
