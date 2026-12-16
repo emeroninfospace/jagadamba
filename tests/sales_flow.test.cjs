@@ -387,6 +387,8 @@ async function test(name, fn) { await fn(); assert.equal(pending.length,0,`${nam
 			await new Promise(r=>setImmediate(r));
 			assert.equal(calls[0][0],'jagadamba.jagadamba.bom_creator.create_from_previous');
 			assert.equal(calls[0][1].source,'0CS-STD-027');assert.equal(calls[0][1].item_code,'NEW-TRAILER');
+			assert.ok('project' in calls[0][1],'project picked in the dialog is sent');
+			assert.ok(dialog.fields_dict.project,'dialog has a Project field');
 			assert.deepEqual(JSON.parse(JSON.stringify(calls[1])),['Form','BOM Creator','TRAILER-V2']);
 		} finally {context.frappe.call=original;}
 	});

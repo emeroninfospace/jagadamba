@@ -11,7 +11,8 @@ SOURCES = {"Previous BOM": "BOM", "Previous BOM Creator": "BOM Creator"}
 # BOM Creator Item fields copied from a BOM Creator row or a BOM Item line.
 ROW_FIELDS = ("item_code", "qty", "uom", "stock_uom", "conversion_factor", "source_warehouse",
 	"allow_alternative_item", "sourced_by_supplier", "description")
-HEADER_FIELDS = ("rm_cost_as_per", "buying_price_list", "project", "default_warehouse")
+# Not Project: the new BOMs belong to the project picked in the dialog, not the previous one's.
+HEADER_FIELDS = ("rm_cost_as_per", "buying_price_list", "default_warehouse")
 
 
 def _row(line, fg_item, parent_row_no, factor):
@@ -75,7 +76,7 @@ def rows_from_bom(bom, item_code, get_bom, factor=1):
 
 @frappe.whitelist()
 def create_from_previous(name, company, item_code, qty, source_type, source, currency=None,
-		conversion_rate=None):
+		conversion_rate=None, project=None):
 	"""Creates a BOM Creator holding a copy of source's material tree and returns its name.
 	Quantities are scaled when qty differs from the source's quantity."""
 	doctype = SOURCES.get(source_type)
@@ -104,6 +105,7 @@ def create_from_previous(name, company, item_code, qty, source_type, source, cur
 		"currency": currency or previous.get("currency"),
 		"conversion_rate": flt(conversion_rate) or flt(previous.get("conversion_rate")) or 1,
 		**{field: previous.get(field) for field in HEADER_FIELDS if previous.get(field)},
+		"project": project or None,
 		"remarks": _("Copied from {0} {1}").format(_(doctype), source),
 		"items": rows,
 	})
