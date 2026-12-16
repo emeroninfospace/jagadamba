@@ -1129,3 +1129,12 @@ class BomDescriptionTests(unittest.TestCase):
 			setup_estimation._fill_bom_item_description()
 		self.assertIn("SET custom_item_description = description", sql.call_args.args[0])
 		log.assert_called_once_with({"doctype": "Patch Log", "patch": setup_estimation.BOM_ITEM_DESCRIPTION_MARKER})
+
+
+class SubAssemblySectionTests(unittest.TestCase):
+	def test_sub_assembly_section_is_collapsible(self):
+		import json
+		import pathlib
+		path = pathlib.Path(__file__).resolve().parents[1] / "jagadamba" / "jagadamba" / "custom" / "bom_item.json"
+		section = next(c for c in json.loads(path.read_text())["custom_fields"] if c["fieldname"] == "custom_sub_assembly_section")
+		self.assertEqual((section["collapsible"], section["depends_on"]), (1, "eval:doc.bom_no"))
