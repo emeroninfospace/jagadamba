@@ -905,3 +905,90 @@ class CrmDashboardTests(unittest.TestCase):
 		self.assertIn("crm_dashboard.get_crm_dashboard_data", block["script"])
 		self.assertIn('id="crCrmDashboard"', block["html"])
 		self.assertIn('"CRM Dashboard"', (base / "hooks.py").read_text())
+
+
+class BomCreatorCopyTests(unittest.TestCase):
+	def setUp(self):
+		from jagadamba.jagadamba import bom_creator
+		self.module = bom_creator
+
+	def boms(self):
+		def line(idx, item, qty, bom_no=None, **kw):
+			return Doc(idx=idx, item_code=item, qty=qty, uom="Nos", stock_uom="Nos", conversion_factor=1, bom_no=bom_no, **kw)
+		return {
+			"BOM-TRAILER": Doc(name="BOM-TRAILER", quantity=1, items=[line(1, "CHASSIS", 1, "BOM-CHASSIS"), line(2, "TYRE", 12)]),
+			# Chassis BOM is made for 2 chassis: its lines halve for the 1 the trailer needs.
+			"BOM-CHASSIS": Doc(name="BOM-CHASSIS", quantity=2, items=[line(1, "BEAM", 4, "BOM-BEAM"), line(2, "PLATE", 10),
+				line(3, "BRACKET", 6, "BOM-BRACKET", do_not_explode=1)]),
+			"BOM-BEAM": Doc(name="BOM-BEAM", quantity=1, items=[line(1, "UB 406", 12.5), line(2, "CHASSIS", 1, "BOM-CHASSIS")]),
+			"BOM-BRACKET": Doc(name="BOM-BRACKET", quantity=1, items=[line(1, "ANGLE", 3)]),
+		}
+
+	def test_bom_becomes_a_tree_with_scaled_quantities(self):
+		boms = self.boms()
+		rows = self.module.rows_from_bom(boms["BOM-TRAILER"], "NEW-TRAILER", boms.get)
+		self.assertEqual([(r["item_code"], r["fg_item"], r["parent_row_no"], r["qty"]) for r in rows], [
+			("CHASSIS", "NEW-TRAILER", "", 1),
+			("BEAM", "CHASSIS", "1", 2),
+			("UB 406", "BEAM", "2", 25),
+			("CHASSIS", "BEAM", "2", 2),  # BOM-CHASSIS is already on the path: not opened again
+			("PLATE", "CHASSIS", "1", 5),
+			("BRACKET", "CHASSIS", "1", 3),  # Do Not Explode: stays a plain material
+			("TYRE", "NEW-TRAILER", "", 12),
+		])
+		self.assertTrue(all(r["do_not_explode"] == 1 for r in rows))
+
+	def test_bom_copy_scales_with_the_new_quantity(self):
+		boms = self.boms()
+		rows = self.module.rows_from_bom(boms["BOM-TRAILER"], "NEW-TRAILER", boms.get, factor=3)
+		self.assertEqual([r["qty"] for r in rows][:3], [3, 6, 75])
+		self.assertEqual(rows[-1]["stock_qty"], 36)
+
+	def test_bom_creator_copy_keeps_order_and_points_top_rows_at_the_new_product(self):
+		source = Doc(item_code="OLD-TRAILER", items=[
+			Doc(idx=2, item_code="BEAM", fg_item="OLD-TRAILER", parent_row_no="", qty=2, conversion_factor=1),
+			Doc(idx=3, item_code="UB 406", fg_item="BEAM", parent_row_no="2", qty=25, conversion_factor=1, instruction="Cut 6 m"),
+			Doc(idx=1, item_code="TYRE", fg_item="OLD-TRAILER", parent_row_no="", qty=12, conversion_factor=1),
+		])
+		rows = self.module.rows_from_bom_creator(source, "NEW-TRAILER", factor=0.5)
+		self.assertEqual([(r["item_code"], r["fg_item"], r["parent_row_no"], r["qty"]) for r in rows], [
+			("TYRE", "NEW-TRAILER", "", 6), ("BEAM", "NEW-TRAILER", "", 1), ("UB 406", "BEAM", "2", 12.5)])
+		self.assertEqual(rows[2]["instruction"], "Cut 6 m")
+
+	def test_bom_creator_copy_follows_the_parent_item_not_a_wrong_row_number(self):
+		# Seen on 0CS-STD-027: row 3 belongs to 2050100001 (row 1) but its Parent Row No says 2.
+		source = Doc(item_code="1050100006", items=[
+			Doc(idx=1, item_code="2050100001", fg_item="1050100006", parent_row_no=None, qty=1),
+			Doc(idx=2, item_code="3050100005", fg_item="1050100006", parent_row_no=None, qty=1),
+			Doc(idx=3, item_code="8010100002", fg_item="2050100001", parent_row_no="2", qty=1),
+			Doc(idx=4, item_code="8010100001", fg_item="2050100001", parent_row_no="1", qty=1),
+			Doc(idx=5, item_code="5010500025", fg_item="3050100005", parent_row_no="2", qty=1),
+			Doc(idx=6, item_code="4010100004", fg_item="LOST-PARENT", parent_row_no="9", qty=2),
+		])
+		rows = self.module.rows_from_bom_creator(source, "NEW-TRAILER")
+		self.assertEqual([(r["fg_item"], r["parent_row_no"]) for r in rows], [
+			("NEW-TRAILER", ""), ("NEW-TRAILER", ""), ("2050100001", "1"), ("2050100001", "1"), ("3050100005", "2"),
+			("NEW-TRAILER", "")])
+
+	def test_create_from_previous_bom(self):
+		boms = self.boms()
+		api = self.module.frappe
+		created = Mock()
+		created.name = "TRAILER-V2"
+		def get_doc(arg, name=None):
+			if isinstance(arg, dict):
+				created.data = arg
+				return created
+			return boms[name]
+		boms["BOM-TRAILER"].check_permission = Mock()
+		boms["BOM-TRAILER"].docstatus = 1
+		with patch.object(api, "get_doc", side_effect=get_doc):
+			name = self.module.create_from_previous("TRAILER-V2", "Jagadamba", "NEW-TRAILER", 2, "Previous BOM", "BOM-TRAILER")
+		self.assertEqual(name, "TRAILER-V2")
+		created.insert.assert_called_once()
+		self.assertEqual((created.data["doctype"], created.data["item_code"], created.data["qty"]), ("BOM Creator", "NEW-TRAILER", 2))
+		self.assertEqual(created.data["items"][0]["qty"], 2)
+
+	def test_create_from_previous_needs_a_source(self):
+		with self.assertRaises(ValueError):
+			self.module.create_from_previous("X", "Jagadamba", "NEW-TRAILER", 1, "", "")
