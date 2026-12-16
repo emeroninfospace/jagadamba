@@ -22,6 +22,7 @@ const context = vm.createContext({console, Promise, WeakMap, Map, Set, setImmedi
 });
 // ERPNext's own BOM Creator script runs before ours and registers its dialog.
 handlers['BOM Creator.make_new_entry'] = [() => { throw new Error("ERPNext's dialog should be replaced"); }];
+handlers['BOM Creator.create_multi_level_bom'] = [() => { throw new Error("ERPNext's stale-copy call should be replaced"); }];
 for (const file of ['sales_flow', 'lead', 'opportunity', 'quotation', 'sales_order', 'prospect', 'purchase_order', 'item', 'bom', 'bom_creator', 'dashboard_motion']) {
 	vm.runInContext(fs.readFileSync(`jagadamba/public/js/${file}.js`, 'utf8'), context);
 }
@@ -390,6 +391,43 @@ async function test(name, fn) { await fn(); assert.equal(pending.length,0,`${nam
 			assert.ok('project' in calls[0][1],'project picked in the dialog is sent');
 			assert.ok(dialog.fields_dict.project,'dialog has a Project field');
 			assert.deepEqual(JSON.parse(JSON.stringify(calls[1])),['Form','BOM Creator','TRAILER-V2']);
+		} finally {context.frappe.call=original;}
+	});
+	await test('bom creator: Create Multi-level BOM asks the server by name and reloads',async()=>{
+		assert.equal(handlers['BOM Creator.create_multi_level_bom'].length,1,'only our handler runs');
+		const original=context.frappe.call;const calls=[];const shown=[];
+		context.frappe.call=({method,args})=>{calls.push([method,args]);return Promise.resolve({message:{status:'Completed',boms:['BOM-45-003']}});};
+		context.frappe.msgprint=m=>shown.push(m);context.frappe.utils={escape_html:v=>v};
+		try {
+			const frm=form('BOM Creator',{name:'test8393',docstatus:1},false);let reloads=0;frm.reload_doc=()=>reloads++;
+			await handlers['BOM Creator.create_multi_level_bom'][0](frm);
+			assert.deepEqual(JSON.parse(JSON.stringify(calls)),[['jagadamba.jagadamba.bom_creator.create_multi_level_boms',{name:'test8393'}]]);
+			assert.match(shown[0].message,/BOM-45-003/);assert.equal(reloads,1);
+		} finally {context.frappe.call=original;}
+	});
+	await test('bom: sub-assembly row shows its BOM materials and documents',async()=>{
+		const html_escape=v=>String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+		context.frappe.utils={escape_html:html_escape};context.frappe.router={slug:dt=>dt.toLowerCase().replace(/ /g,'-')};
+		const data={bom:'BOM-2050100001-005',item:'2050100001',quantity:1,
+			materials:[{item_code:'4010100008',description:'MS Sheet <3.5mm>',bom_no:''},{item_code:'4020700017',description:'I-Beam',bom_no:'BOM-4020700017-001'}],
+			documents:[{label:'chassis.pdf',url:'/private/files/chassis.pdf',source:'DRW-2026-0007'}]};
+		const html=context.jagadamba.bom.sub_assembly_html(data);
+		assert.match(html,/href="\/app\/item\/4010100008"/);assert.match(html,/MS Sheet &lt;3.5mm&gt;/,'descriptions escaped');
+		assert.match(html,/href="\/app\/bom\/BOM-4020700017-001"/);assert.match(html,/href="\/private\/files\/chassis.pdf"/);
+		assert.match(context.jagadamba.bom.sub_assembly_html({bom:'B',materials:[],documents:[]}),/No documents attached/);
+		const original=context.frappe.call;const calls=[];
+		context.frappe.call=({method,args})=>{calls.push([method,args]);return Promise.resolve({message:data});};
+		try {
+			let shown='';const wrapper={html:v=>{shown=v;},empty:()=>{shown='';}};
+			const frm=form('BOM',{items:[]},false);
+			frm.fields_dict={items:{grid:{grid_rows_by_docname:{r1:{grid_form:{fields_dict:{custom_sub_assembly_details:{$wrapper:wrapper}}}}}}}};
+			context.locals={'BOM Item':{r1:{name:'r1',item_code:'2050100001',bom_no:'BOM-2050100001-005'}}};
+			for (const handler of handlers['BOM Item.form_render']) await handler(frm,'BOM Item','r1');
+			assert.equal(calls[0][0],'jagadamba.jagadamba.bom_sub_assembly.get_sub_assembly_details');
+			assert.match(shown,/4020700017/);
+			context.locals['BOM Item'].r1.bom_no='';
+			for (const handler of handlers['BOM Item.bom_no']) await handler(frm,'BOM Item','r1');
+			assert.equal(shown,'','no BOM, nothing shown');
 		} finally {context.frappe.call=original;}
 	});
 	await test('bom: Material Request button only for roles that can create one',async()=>{

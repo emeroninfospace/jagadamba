@@ -179,6 +179,20 @@
    "translatable": 0,
    "unique": 0,
    "width": null
+  },
+  {
+   "dt": "BOM",
+   "doctype": "Custom Field",
+   "name": "BOM-custom_item_description",
+   "fieldname": "custom_item_description",
+   "label": "Description",
+   "fieldtype": "Text Editor",
+   "insert_after": "item",
+   "fetch_from": "item.description",
+   "read_only": 1,
+   "no_copy": 0,
+   "depends_on": "eval:doc.item",
+   "modified": "2026-12-16 15:00:00"
   }
  ],
  "property_setters": [

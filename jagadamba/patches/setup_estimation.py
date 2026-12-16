@@ -16,6 +16,7 @@ AUTO_ITEM_CODE_MARKER = "jagadamba.auto_item_code_v1"
 ITEM_CLASSIFICATION_MARKER = "jagadamba.item_classification_fields_v1"
 BOM_CUTTING_LIST_MARKER = "jagadamba.bom_cutting_list_v1"
 DESIGN_MATERIAL_REQUEST_MARKER = "jagadamba.design_engineer_material_request_v1"
+BOM_ITEM_DESCRIPTION_MARKER = "jagadamba.bom_item_description_v1"
 # Design Engineers raise Material Requests from their BOMs; the approval workflow takes it from there.
 DESIGN_MATERIAL_REQUEST_RIGHTS = ("read", "write", "create", "print", "email", "report")
 # Types whose store items are coded from the classification sheet on first migrate.
@@ -70,6 +71,7 @@ def execute():
 	_fill_item_classification()
 	_setup_bom_cutting_list()
 	_allow_design_material_requests()
+	_fill_bom_item_description()
 	crm_dashboard.add_to_workspace()
 
 
@@ -201,3 +203,11 @@ def _allow_design_material_requests():
 	add_permission("Material Request", "Design Engineer", 0)
 	for right in DESIGN_MATERIAL_REQUEST_RIGHTS:
 		update_permission_property("Material Request", "Design Engineer", 0, right, 1)
+
+
+@_once(BOM_ITEM_DESCRIPTION_MARKER)
+def _fill_bom_item_description():
+	"""Fills the Description shown under Item on BOMs made before it existed (new BOMs fetch it
+	from the Item), from the Item Description the BOM already holds."""
+	frappe.db.sql("""UPDATE `tabBOM` SET custom_item_description = description
+		WHERE IFNULL(custom_item_description, '') = '' AND IFNULL(description, '') != ''""")

@@ -19,3 +19,10 @@ it creates); the copy corrects it.
 
 Every BOM the BOM Creator makes is new (the previous BOMs are not changed), and ERPNext makes each
 new BOM the Default BOM of its item.
+
+## Sub-assembly lines on a BOM
+
+Open a BOM line that has a **BOM No** (a sub-assembly): under **Sub-Assembly BOM** the row shows
+that BOM's materials (Item Code and Description; a material that is itself a sub-assembly shows
+its BOM) and its documents: files attached to that BOM, its Drawing and any drawing pointing at
+that BOM, with the drawings' files. A drawing file limited to a role shows only to that role.

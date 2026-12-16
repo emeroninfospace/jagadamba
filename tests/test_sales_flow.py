@@ -1047,3 +1047,85 @@ class DesignMaterialRequestTests(unittest.TestCase):
 		self.assertEqual(sorted(s["state"] for s in flow["states"] if s["allow_edit"] == "Design Engineer"), ["Draft", "Rejected"])
 		self.assertEqual(sorted((t["state"], t["action"]) for t in flow["transitions"] if t["allowed"] == "Design Engineer"),
 			[("Draft", "Submit for First Release"), ("Rejected", "Submit for First Release")])
+
+
+class MultiLevelBomTests(unittest.TestCase):
+	def run_button(self, status, docstatus=1):
+		from jagadamba.jagadamba import bom_creator
+		doc = Mock(docstatus=docstatus, status=status)
+		with patch.object(bom_creator.frappe, "get_doc", return_value=doc), \
+			patch.object(bom_creator.frappe, "get_all", create=True, return_value=["BOM-45-003"]):
+			result = bom_creator.create_multi_level_boms("test8393")
+		return doc, result
+
+	def test_completed_creator_lists_its_boms_without_creating_again(self):
+		doc, result = self.run_button("Completed")
+		doc.check_permission.assert_called_once_with("submit")
+		doc.enqueue_create_boms.assert_not_called()
+		self.assertEqual(result, {"status": "Completed", "boms": ["BOM-45-003"]})
+
+	def test_running_creation_is_not_started_twice(self):
+		doc, _ = self.run_button("In Progress")
+		doc.enqueue_create_boms.assert_not_called()
+
+	def test_failed_or_pending_creation_starts_from_the_saved_document(self):
+		for status in ("Submitted", "Failed"):
+			doc, _ = self.run_button(status)
+			doc.enqueue_create_boms.assert_called_once()
+
+	def test_draft_is_refused(self):
+		with self.assertRaises(ValueError):
+			self.run_button("Draft", docstatus=0)
+
+
+class SubAssemblyDetailsTests(unittest.TestCase):
+	def test_materials_and_documents_of_a_sub_assembly_bom(self):
+		from jagadamba.jagadamba import bom_sub_assembly as sub
+		api = sub.frappe
+		bom = Doc(name="BOM-2050100001-005", item="2050100001", quantity=1, custom_drawing="DRW-2026-0007", items=[
+			Doc(item_code="4010100008", description="<div><p>MS Sheet ST-52,\n 3.5mm</p></div>", item_name="MS Sheet", bom_no=None),
+			Doc(item_code="4020700017", description="", item_name="European I-Beam IPE550", bom_no="BOM-4020700017-001"),
+		])
+		bom.check_permission = Mock()
+		drawing = Doc(name="DRW-2026-0007", drawing_no="TT-18M-CH-01", revision_no="2", drawing_attachments=[
+			Doc(file="/private/files/chassis.pdf", file_name="chassis.pdf", role=None),
+			Doc(file="/private/files/costing.xlsx", file_name="costing.xlsx", role="Management"),
+		])
+		def get_all(doctype, filters=None, fields=None, pluck=None, order_by=None):
+			if doctype == "File":
+				return [Doc(file_name="cutting-list.xlsx", file_url="/private/files/cutting-list.xlsx")]
+			return ["DRW-2026-0007"]  # Documents pointing at the BOM: the same drawing, listed once
+		with patch.object(api, "get_doc", side_effect=lambda dt, name: bom if dt == "BOM" else drawing), \
+			patch.object(api, "get_all", create=True, side_effect=get_all), \
+			patch.object(api, "get_roles", create=True, return_value=["Design Engineer"]), \
+			patch.object(api.db, "exists", return_value=True), \
+			patch.object(api.db, "table_exists", create=True, return_value=True), \
+			patch.object(api, "has_permission", return_value=True):
+			data = sub.get_sub_assembly_details("BOM-2050100001-005")
+		bom.check_permission.assert_called_once_with("read")
+		self.assertEqual([(m["item_code"], m["description"], m["bom_no"]) for m in data["materials"]], [
+			("4010100008", "MS Sheet ST-52, 3.5mm", ""), ("4020700017", "European I-Beam IPE550", "BOM-4020700017-001")])
+		self.assertEqual([(d["label"], d["url"]) for d in data["documents"]], [
+			("cutting-list.xlsx", "/private/files/cutting-list.xlsx"),
+			("DRW-2026-0007 TT-18M-CH-01 Rev 2", "/app/documents/DRW-2026-0007"),
+			("chassis.pdf", "/private/files/chassis.pdf"),
+		], "the Management-only file is left out")
+
+
+class BomDescriptionTests(unittest.TestCase):
+	def test_description_field_sits_under_item_and_is_read_only(self):
+		import json
+		import pathlib
+		path = pathlib.Path(__file__).resolve().parents[1] / "jagadamba" / "jagadamba" / "custom" / "bom.json"
+		field = next(c for c in json.loads(path.read_text())["custom_fields"] if c["fieldname"] == "custom_item_description")
+		self.assertEqual((field["insert_after"], field["fetch_from"], field["read_only"], field["fieldtype"]),
+			("item", "item.description", 1, "Text Editor"))
+
+	def test_existing_boms_filled_once_from_their_description(self):
+		from jagadamba.patches import setup_estimation
+		api = setup_estimation.frappe
+		with patch.object(api.db, "exists", return_value=False), patch.object(api.db, "sql") as sql, \
+			patch.object(api, "get_doc") as log:
+			setup_estimation._fill_bom_item_description()
+		self.assertIn("SET custom_item_description = description", sql.call_args.args[0])
+		log.assert_called_once_with({"doctype": "Patch Log", "patch": setup_estimation.BOM_ITEM_DESCRIPTION_MARKER})
