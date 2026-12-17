@@ -430,6 +430,15 @@ async function test(name, fn) { await fn(); assert.equal(pending.length,0,`${nam
 			assert.equal(shown,'','no BOM, nothing shown');
 		} finally {context.frappe.call=original;}
 	});
+	await test('bom list: description shows as short plain text',async()=>{
+		context.frappe.listview_settings={BOM:{add_fields:['is_active']}};
+		context.frappe.utils={html2text:v=>v.replace(/<[^>]*>/g,' '),escape_html:v=>String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;')};
+		vm.runInContext(fs.readFileSync('jagadamba/public/js/bom_list.js','utf8'),context);
+		const f=context.frappe.listview_settings.BOM.formatters.custom_item_description;
+		assert.equal(f('<div><p><strong>FG63CBM TANK</strong> ASSEMBLY</p></div>'),'<span title="FG63CBM TANK ASSEMBLY">FG63CBM TANK ASSEMBLY</span>');
+		assert.match(f('x'.repeat(80)),/x{57}…<\/span>/);assert.equal(f(''),'');
+		assert.deepEqual(JSON.parse(JSON.stringify(context.frappe.listview_settings.BOM.add_fields)),['is_active'],'ERPNext settings kept');
+	});
 	await test('bom: Material Request button only for roles that can create one',async()=>{
 		const buttons=frm=>{const added=[];frm.add_custom_button=(label,fn,group)=>added.push(`${group}/${label}`);return added;};
 		const original=context.frappe.model;
