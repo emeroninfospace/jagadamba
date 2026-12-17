@@ -157,6 +157,7 @@ fixtures = [
 ]
 
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
+doctype_list_js = {"BOM": "public/js/bom_list.js"}
 doctype_tree_js = {"Item Group": "public/js/item_group_tree.js"}
 # doctype_calendar_js = {"doctype" : "public/js/doctype_calendar.js"}
 

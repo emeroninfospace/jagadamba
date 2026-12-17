@@ -67,19 +67,50 @@ def create_bom_from_drawing(drawing):
 	return bom
 
 
+def sales_order_finished_items(sales_order, type_name=None):
+	"""Item codes on a Sales Order that are finished goods of its Type (Finished Item Group and its
+	sub-groups), in line order. Without a configured group every line counts."""
+	if not sales_order:
+		return []
+	from jagadamba.jagadamba.type_settings import get_configuration
+
+	lines = frappe.get_all("Sales Order Item", filters={"parent": sales_order, "parenttype": "Sales Order"},
+		fields=["item_code", "item_group"], order_by="idx")
+	group = get_configuration(type_name if type_name and frappe.db.exists("Type", type_name) else None)[
+		"finished_item_group"]
+	if group and frappe.db.exists("Item Group", group):
+		lft, rgt = frappe.db.get_value("Item Group", group, ["lft", "rgt"])
+		groups = set(frappe.get_all("Item Group", filters={"lft": [">=", lft], "rgt": ["<=", rgt]}, pluck="name"))
+		lines = [line for line in lines if line.item_group in groups]
+	return list(dict.fromkeys(line.item_code for line in lines if line.item_code))
+
+
 @frappe.whitelist()
-def create_bom_from_project(project):
+def create_bom_from_project(project, item=None):
+	"""A new BOM for the Project's finished item: its Job Item or Vehicle Type, else the finished
+	good on its Sales Order. With several finished goods on the order, returns {"choose": [...]}
+	and the form asks which one (then calls again with item)."""
+	frappe.has_permission("BOM", "create", throw=True)
 	proj = frappe.db.get_value(
 		"Project", project,
-		["custom_types", "custom_vehicle_type", "oil_gas_item"],
+		["custom_types", "custom_vehicle_type", "oil_gas_item", "sales_order"],
 		as_dict=True,
 	)
 	if not proj:
-		frappe.throw("Project not found.")
+		frappe.throw(frappe._("Project not found."))
 
 	finished_item = proj.oil_gas_item or proj.custom_vehicle_type or None
 	if not finished_item:
-		frappe.throw(frappe._("Please set the Vehicle Type or Job Item on the Project before creating a BOM."))
+		choices = sales_order_finished_items(proj.sales_order, proj.custom_types)
+		if item and item in choices:
+			finished_item = item
+		elif len(choices) == 1:
+			finished_item = choices[0]
+		elif choices:
+			return {"choose": choices}
+	if not finished_item:
+		frappe.throw(frappe._("Set the Vehicle Type or Job Item on the Project, or add the finished good "
+			"item to its Sales Order, before creating a BOM."))
 
 	bom = frappe.new_doc("BOM")
 	bom.item = finished_item

@@ -1138,3 +1138,46 @@ class SubAssemblySectionTests(unittest.TestCase):
 		path = pathlib.Path(__file__).resolve().parents[1] / "jagadamba" / "jagadamba" / "custom" / "bom_item.json"
 		section = next(c for c in json.loads(path.read_text())["custom_fields"] if c["fieldname"] == "custom_sub_assembly_section")
 		self.assertEqual((section["collapsible"], section["depends_on"]), (1, "eval:doc.bom_no"))
+
+
+class BomFromProjectTests(unittest.TestCase):
+	def run_create(self, project, lines, item=None):
+		from jagadamba.jagadamba import api
+		bom = Doc()
+		def get_value(doctype, name, fields=None, as_dict=False):
+			if doctype == "Project":
+				return Doc(project)
+			return (10, 40)  # Finished Goods group lft/rgt
+		def get_all(doctype, filters=None, fields=None, order_by=None, pluck=None):
+			if doctype == "Sales Order Item":
+				return [Doc(item_code=code, item_group=group) for code, group in lines]
+			return ["(FG)Finished Goods", "(FG-TR-CC) CAR CARRIER TRAILER"]
+		with patch.object(api.frappe.db, "get_value", side_effect=get_value), \
+			patch.object(api.frappe.db, "exists", return_value=True), \
+			patch.object(api.frappe, "get_all", create=True, side_effect=get_all), \
+			patch.object(api.frappe, "new_doc", create=True, return_value=bom), \
+			patch("jagadamba.jagadamba.type_settings.get_configuration", return_value={"finished_item_group": "(FG)Finished Goods"}):
+			result = api.create_bom_from_project("PROJ-0031", item)
+		return result
+
+	PROJECT = types.MappingProxyType(dict(custom_types="Trailers", custom_vehicle_type="", oil_gas_item="",
+		sales_order="SAL-ORD-2026-00045"))
+
+	def test_vehicle_type_on_project_wins(self):
+		bom = self.run_create(dict(self.PROJECT, custom_vehicle_type="1050100001"), [("1050400001", "(FG-TR-CC) CAR CARRIER TRAILER")])
+		self.assertEqual((bom.item, bom.project, bom.custom_types), ("1050100001", "PROJ-0031", "Trailers"))
+
+	def test_finished_good_on_the_sales_order_when_project_has_none(self):
+		# Seen on live: SAL-ORD-2026-00045 has 1050400001 only in its items, no Vehicle Type.
+		bom = self.run_create(dict(self.PROJECT), [("1050400001", "(FG-TR-CC) CAR CARRIER TRAILER"), ("TYRE", "(RM) Raw Material")])
+		self.assertEqual(bom.item, "1050400001")
+
+	def test_several_finished_goods_ask_which(self):
+		lines = [("1050400001", "(FG-TR-CC) CAR CARRIER TRAILER"), ("1050400002", "(FG)Finished Goods")]
+		self.assertEqual(self.run_create(dict(self.PROJECT), lines), {"choose": ["1050400001", "1050400002"]})
+		self.assertEqual(self.run_create(dict(self.PROJECT), lines, item="1050400002").item, "1050400002")
+		self.assertEqual(self.run_create(dict(self.PROJECT), lines, item="NOT-ON-ORDER"), {"choose": ["1050400001", "1050400002"]})
+
+	def test_no_finished_good_anywhere_is_refused(self):
+		with self.assertRaises(ValueError):
+			self.run_create(dict(self.PROJECT), [("TYRE", "(RM) Raw Material")])

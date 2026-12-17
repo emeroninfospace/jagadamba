@@ -192,7 +192,9 @@
    "read_only": 1,
    "no_copy": 0,
    "depends_on": "eval:doc.item",
-   "modified": "2026-12-16 15:00:00"
+   "modified": "2026-12-17 10:00:00",
+   "in_list_view": 1,
+   "in_standard_filter": 0
   }
  ],
  "property_setters": [
