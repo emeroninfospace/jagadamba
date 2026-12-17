@@ -365,6 +365,14 @@ async function test(name, fn) { await fn(); assert.equal(pending.length,0,`${nam
 		assert.equal(frame('1,234,000',0.5),'617,000');assert.equal(frame('-1.8K',0.5),'-0.9K');
 		assert.equal(frame('—',0.5),null);assert.equal(frame('0.00',0.5),null);assert.equal(frame('…',0),null);
 	});
+	await test('dashboard tiles get an icon that fits their label',async()=>{
+		const icon=context.jagadamba.dashboard.kpi_icon;
+		assert.match(icon('Total Revenue'),/M12 1v22/,'money');
+		assert.match(icon('New Leads'),/circle cx="9"/,'people');
+		assert.match(icon('Completed'),/M22 4/,'check');
+		assert.match(icon('Overdue Job Cards'),/M12 8v4/,'alert');
+		assert.match(icon('Something else'),/M18 20V10/,'chart by default');
+	});
 	await test('bom creator: one dialog, with the copy-from options',async()=>{
 		assert.equal(handlers['BOM Creator.make_new_entry'].length,1,'only our dialog opens');
 		const shown=[];
