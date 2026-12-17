@@ -84,20 +84,7 @@ frappe.ui.form.on("Project", {
 				});
 			}, __("Create"));
 
-			frm.add_custom_button(__("BOM"), function () {
-				frappe.call({
-					method: "jagadamba.jagadamba.api.create_bom_from_project",
-					args: { project: frm.doc.name },
-					freeze: true,
-					freeze_message: __("Creating BOM..."),
-					callback: function (r) {
-						if (r.message) {
-							var doc = frappe.model.sync(r.message);
-							frappe.set_route("Form", "BOM", doc[0].name);
-						}
-					},
-				});
-			}, __("Create"));
+			frm.add_custom_button(__("BOM"), () => create_bom_from_project(frm), __("Create"));
 		}
 	},
 
@@ -195,4 +182,36 @@ function update_estimated_costing(frm) {
 	});
 
 	frm.set_value("estimated_costing", total);
+}
+
+// The BOM's item is the Project's Job Item or Vehicle Type, else the Sales Order's finished good;
+// with several finished goods on the order, pick one.
+function create_bom_from_project(frm, item) {
+	return frappe.call({
+		method: "jagadamba.jagadamba.api.create_bom_from_project",
+		args: { project: frm.doc.name, item: item || null },
+		freeze: true,
+		freeze_message: __("Creating BOM..."),
+	}).then((r) => {
+		const result = r && r.message;
+		if (!result) return;
+		if (result.choose) {
+			frappe.prompt(
+				{
+					label: __("Finished Good"),
+					fieldname: "item",
+					fieldtype: "Select",
+					options: result.choose.join("\n"),
+					default: result.choose[0],
+					reqd: 1,
+				},
+				(values) => create_bom_from_project(frm, values.item),
+				__("Which finished good is this BOM for?"),
+				__("Create BOM")
+			);
+			return;
+		}
+		const doc = frappe.model.sync(result);
+		frappe.set_route("Form", "BOM", doc[0].name);
+	});
 }
