@@ -14,7 +14,7 @@ def get_sales_dashboard_data(period="this_month", date_from=None, date_to=None, 
 		"funnel": get_funnel(company, date_range),
 		"monthly_trend": get_monthly_trend(company),
 		"vehicle_type_split": get_vehicle_type_split(company, date_range),
-		"lead_source_split": get_lead_source_split(date_range),
+		"lead_source_split": get_lead_source_split(company, date_range),
 		"quotation_status": get_quotation_status(company, date_range),
 		"top_customers": get_top_customers(company, date_range),
 		"recent_quotations": get_recent_quotations(company),
@@ -52,7 +52,7 @@ def _resolve_period(period, date_from, date_to):
 
 def get_kpis(company, date_range):
 	total_leads = frappe.db.count(
-		"Lead", {"creation": ["between", [date_range["start"], date_range["end"]]]}
+		"Lead", {"company": company, "creation": ["between", [date_range["start"], date_range["end"]]]}
 	)
 
 	quotations = frappe.db.sql(
@@ -98,7 +98,7 @@ def get_kpis(company, date_range):
 
 
 def get_funnel(company, date_range):
-	leads = frappe.db.count("Lead", {"creation": ["between", [date_range["start"], date_range["end"]]]})
+	leads = frappe.db.count("Lead", {"company": company, "creation": ["between", [date_range["start"], date_range["end"]]]})
 	quotations = frappe.db.count(
 		"Quotation",
 		{
@@ -181,16 +181,16 @@ def get_vehicle_type_split(company, date_range):
 	)
 
 
-def get_lead_source_split(date_range):
+def get_lead_source_split(company, date_range):
 	return frappe.db.sql(
 		"""
 		SELECT IFNULL(source, 'Unknown') AS source, COUNT(*) AS count
 		FROM `tabLead`
-		WHERE creation BETWEEN %s AND %s
+		WHERE company = %s AND creation BETWEEN %s AND %s
 		GROUP BY source
 		ORDER BY count DESC
 		""",
-		(date_range["start"], date_range["end"]),
+		(company, date_range["start"], date_range["end"]),
 		as_dict=True,
 	)
 
