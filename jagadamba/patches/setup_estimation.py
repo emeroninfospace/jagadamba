@@ -3,6 +3,7 @@ import functools
 
 import frappe
 
+from jagadamba import customizations
 from jagadamba.jagadamba import crm_dashboard
 from jagadamba.jagadamba.type_settings import SALES_DOCTYPES, get_configuration
 
@@ -61,6 +62,8 @@ def _once(marker):
 
 
 def execute():
+	# Customization files first: the steps below rely on their fields.
+	customizations.sync()
 	_setup_type_configuration()
 	_setup_finished_item_default()
 	_remove_quotation_estimation()
