@@ -1300,3 +1300,15 @@ class DeskDashboardTests(unittest.TestCase):
 			patch.object(dd, "card_filters", return_value=[]):
 			out = dd.number_card("Ongoing Job Card", "J", "AED")
 		self.assertEqual((out["value"], out["label"], out["currency"]), (4, "Ongoing Job Card", None))
+
+	def test_cards_come_from_the_desk_tables_not_its_layout(self):
+		from jagadamba.jagadamba import desk_dashboard as dd
+		desk = Doc(content='[{"type": "custom_block", "data": {"custom_block_name": "Desk Dashboard"}}]', roles=[],
+			number_cards=[Doc(number_card_name="Total Leads")], charts=[Doc(chart_name="Sales Orders by Status")])
+		with patch.object(dd.frappe, "get_cached_doc", create=True, return_value=desk), \
+			patch.object(dd.frappe, "get_cached_value", create=True, return_value="AED"), \
+			patch.object(dd, "number_card", side_effect=lambda name, *a: {"name": name}), \
+			patch.object(dd, "dashboard_chart", side_effect=lambda name, *a: {"name": name}):
+			out = dd.get_desk_dashboard("Sales Desk", "Jagadamba")
+		self.assertEqual([c["name"] for c in out["cards"]], ["Total Leads"])
+		self.assertEqual([c["name"] for c in out["charts"]], ["Sales Orders by Status"])
