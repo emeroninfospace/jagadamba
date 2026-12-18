@@ -42,6 +42,8 @@ ${r} .${p}-header-right :is(select, button, input) { color: #fff !important;
 	background: rgba(255,255,255,.1) !important; border: 1px solid rgba(255,255,255,.22) !important; box-shadow: none !important; }
 ${r} .${p}-header-right :is(select, button):hover { background: rgba(255,255,255,.18) !important; }
 ${r} .${p}-header-right option { color: #111827; }
+${r} .jdm-company { padding: 7px 10px; border-radius: 8px; font: inherit; font-size: 12.5px; font-weight: 600;
+	max-width: 230px; cursor: pointer; outline: none; }
 ${r} .${p}-header-right input::placeholder { color: rgba(255,255,255,.6); }
 ${r} .${p}-section-label { animation: jdm-fade .6s ease both; animation-delay: .1s; }
 
@@ -155,19 +157,77 @@ ${r} .jdm-spin svg { animation: jdm-spin .7s linear infinite; }
 			stroke-linecap="round" stroke-linejoin="round">${hit ? hit[1] : CHART}</svg>`;
 	};
 
+	// The company a dashboard shows. Users with more than one company pick it in the header; the
+	// choice is remembered in this browser and shared by all the dashboards.
+	const COMPANY_KEY = "jagadamba_dashboard_company";
+	const default_company = () => (frappe.defaults && frappe.defaults.get_user_default && frappe.defaults.get_user_default("Company"))
+		|| (frappe.boot && frappe.boot.sysdefaults && frappe.boot.sysdefaults.company) || "";
+	const stored_company = () => { try { return localStorage.getItem(COMPANY_KEY) || ""; } catch (e) { return ""; } };
+
+	// The company a block should load: its header picker's value, else the remembered or default company.
+	jagadamba.dashboard.company = function (root) {
+		const picker = root && root.querySelector && root.querySelector(".jdm-company");
+		return picker ? picker.value : stored_company() || default_company();
+	};
+
+	function company_picker(dash, p) {
+		const right = dash.querySelector(`.${p}-header-right`);
+		// The Production dashboard has its own company filter (with "All Companies").
+		const own = dash.querySelector('select[id$="CompanySelect"]');
+		if (own) {
+			own.addEventListener("change", () => set_company_title(dash, p, own.value || __("All Companies")));
+			return;
+		}
+		if (!right) return;
+		const picker = document.createElement("select");
+		picker.className = "jdm-company";
+		picker.title = __("Company");
+		const current = stored_company() || default_company();
+		if (current) picker.add(new Option(current, current));
+		right.prepend(picker);
+
+		const fill = frappe.db && frappe.db.get_list
+			? frappe.db.get_list("Company", {fields: ["name"], order_by: "name asc", limit: 50}) : Promise.resolve([]);
+		fill.then(rows => {
+			const names = (rows || []).map(row => row.name);
+			if (!names.length) return;
+			picker.innerHTML = "";
+			names.forEach(name => picker.add(new Option(name, name)));
+			if (names.includes(current)) {
+				picker.value = current;
+			} else {
+				// The remembered company is gone or not allowed: fall back and reload.
+				picker.value = names.includes(default_company()) ? default_company() : names[0];
+				picker.dispatchEvent(new Event("change"));
+			}
+		}).catch(() => {});
+
+		picker.addEventListener("change", () => {
+			try { localStorage.setItem(COMPANY_KEY, picker.value); } catch (e) { /* private window */ }
+			set_company_title(dash, p, picker.value);
+			const refresh = dash.querySelector('[id$="RefreshBtn"]');
+			if (refresh) refresh.click();
+		});
+	}
+
+	function set_company_title(dash, p, company) {
+		const title = dash.querySelector(`.${p}-title`);
+		if (title && company) title.textContent = company;
+	}
+
 	// Header in the dashboard style: "PROJECT DASHBOARD" eyebrow, the company as the title, a subtitle.
 	function brand_header(dash, p) {
 		const title = dash.querySelector(`.${p}-title`), eyebrow = dash.querySelector(`.${p}-eyebrow`);
 		if (!title || !eyebrow) return;
 		const name = title.textContent.trim();
 		const section = name.replace(/\s*(dashboard|overview)$/i, "").trim() || name;
-		const company = (frappe.defaults && frappe.defaults.get_user_default && frappe.defaults.get_user_default("Company"))
-			|| (frappe.boot && frappe.boot.sysdefaults && frappe.boot.sysdefaults.company) || "";
+		const own = dash.querySelector('select[id$="CompanySelect"]');
+		const company = own ? own.value || __("All Companies") : stored_company() || default_company();
 		eyebrow.textContent = `${section} Dashboard`.toUpperCase();
-		if (company) title.textContent = company;
+		set_company_title(dash, p, company);
 		const sub = document.createElement("span");
 		sub.className = "jdm-subtitle";
-		sub.textContent = company ? `${section} performance at a glance` : "Performance at a glance";
+		sub.textContent = `${section} performance at a glance`;
 		title.after(sub);
 	}
 
@@ -187,6 +247,7 @@ ${r} .jdm-spin svg { animation: jdm-spin .7s linear infinite; }
 		(root.appendChild ? root : dash).appendChild(style);
 
 		brand_header(dash, p);
+		company_picker(dash, p);
 		dash.querySelectorAll(`.${p}-kpi`).forEach(kpi => {
 			if (kpi.querySelector(`.${p}-kpi-icon, .jdm-kpi-icon`)) return;
 			const icon = document.createElement("span");

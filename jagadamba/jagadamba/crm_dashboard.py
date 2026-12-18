@@ -25,7 +25,7 @@ def get_crm_dashboard_data(period="this_month", date_from=None, date_to=None, co
 	company = company or _default_company()
 	span = _resolve_period(period, date_from, date_to)
 	args = {"company": company, "start": span["start"], "end": span["end"]}
-	in_period = "DATE(l.creation) BETWEEN %(start)s AND %(end)s"
+	in_period = "l.company = %(company)s AND DATE(l.creation) BETWEEN %(start)s AND %(end)s"
 
 	return {
 		"period_label": span["label"],
@@ -35,9 +35,9 @@ def get_crm_dashboard_data(period="this_month", date_from=None, date_to=None, co
 		"source_split": _split("l.source", in_period, args),
 		"type_split": _split("l.custom_types", in_period, args),
 		"team": get_team(in_period, args),
-		"enquiry_status": get_enquiry_status(),
+		"enquiry_status": get_enquiry_status(company),
 		"monthly_trend": get_monthly_trend(company),
-		"recent_leads": get_recent_leads(),
+		"recent_leads": get_recent_leads(company),
 	}
 
 
@@ -51,7 +51,7 @@ def get_kpis(in_period, args):
 		FROM `tabLead` l WHERE {in_period}""",
 		dict(args, lost=LOST_STATUSES), as_dict=True,
 	)[0]
-	open_leads = frappe.db.count("Lead", {"status": ["in", OPEN_STATUSES]})
+	open_leads = frappe.db.count("Lead", {"company": args["company"], "status": ["in", OPEN_STATUSES]})
 	opportunities = frappe.db.sql(
 		"""SELECT COUNT(*) AS cnt, IFNULL(SUM(opportunity_amount), 0) AS total FROM `tabOpportunity`
 		WHERE company = %(company)s AND status IN ('Open', 'Replied', 'Quotation')""",
@@ -99,13 +99,13 @@ def get_team(in_period, args):
 	)
 
 
-def get_enquiry_status():
+def get_enquiry_status(company):
 	"""Where the open Oil & Gas enquiries stand (Enquiry Status on the Lead)."""
 	return frappe.db.sql(
 		"""SELECT enquiry_status AS label, COUNT(*) AS count FROM `tabLead`
-		WHERE IFNULL(enquiry_status, '') != '' AND status IN %(open)s
+		WHERE company = %(company)s AND IFNULL(enquiry_status, '') != '' AND status IN %(open)s
 		GROUP BY enquiry_status ORDER BY count DESC""",
-		{"open": OPEN_STATUSES}, as_dict=True,
+		{"company": company, "open": OPEN_STATUSES}, as_dict=True,
 	)
 
 
@@ -121,7 +121,7 @@ def get_monthly_trend(company):
 	rows = frappe.db.sql(
 		f"""SELECT DATE_FORMAT(l.creation, '%%Y-%%m') AS ym, COUNT(*) AS leads,
 			IFNULL(SUM({QUOTED}), 0) AS quoted
-		FROM `tabLead` l WHERE DATE(l.creation) >= %(start)s GROUP BY ym""",
+		FROM `tabLead` l WHERE l.company = %(company)s AND DATE(l.creation) >= %(start)s GROUP BY ym""",
 		{"company": company, "start": starts[0]}, as_dict=True,
 	)
 	by_month = {r.ym: r for r in rows}
@@ -133,11 +133,12 @@ def get_monthly_trend(company):
 	return trend
 
 
-def get_recent_leads(limit=8):
+def get_recent_leads(company, limit=8):
 	return frappe.get_all(
 		"Lead",
 		fields=["name", "lead_name", "company_name", "status", "custom_types", "custom_customers",
 			"source", "creation"],
+		filters={"company": company},
 		order_by="creation desc",
 		limit=limit,
 	)

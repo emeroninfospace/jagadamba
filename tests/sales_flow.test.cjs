@@ -373,6 +373,18 @@ async function test(name, fn) { await fn(); assert.equal(pending.length,0,`${nam
 		assert.match(icon('Overdue Job Cards'),/M12 8v4/,'alert');
 		assert.match(icon('Something else'),/M18 20V10/,'chart by default');
 	});
+	await test('dashboards load the company picked in the header',async()=>{
+		const company=context.jagadamba.dashboard.company;
+		const saved=context.frappe.defaults;
+		context.frappe.defaults={get_user_default:()=> 'Jagadamba'};
+		try {
+			assert.equal(company(null),'Jagadamba','default company before a pick');
+			const root={querySelector:sel=> sel==='.jdm-company'?{value:'Second Co'}:null};
+			assert.equal(company(root),'Second Co');
+		} finally {context.frappe.defaults=saved;}
+		const blocks=JSON.parse(fs.readFileSync(__dirname+'/../jagadamba/fixtures/custom_html_block.json','utf8'));
+		for(const b of blocks)assert.match(b.script,/company: (dashCompany\(\)|currentCompany)/,b.name+' sends the company');
+	});
 	await test('bom creator: one dialog, with the copy-from options',async()=>{
 		assert.equal(handlers['BOM Creator.make_new_entry'].length,1,'only our dialog opens');
 		const shown=[];
