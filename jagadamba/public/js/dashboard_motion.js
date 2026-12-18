@@ -1,6 +1,6 @@
 /* global frappe */
 // Motion and polish shared by the workspace dashboards (Custom HTML Blocks: Sales, Accounting,
-// Production, Project, HR, CRM). Each block's script calls jagadamba.dashboard.enhance(root_element)
+// Production, Project, HR, CRM, and the Desk Dashboard on every role desk). Each block's script calls jagadamba.dashboard.enhance(root_element)
 // once; this adds a stylesheet inside the block's shadow root and animates what the block renders:
 // cards and panels rise in, bars grow, KPI numbers count up. It never changes the data or the
 // block's own markup, and it stays still for people who ask their system for reduced motion.
@@ -11,8 +11,8 @@
 	// Bars each dashboard draws with an inline width (horizontal) or height (vertical).
 	const BARS_X = [".sl-funnel-fill", ".sl-bar-fill", ".ac-cat-bar", ".ac-aging-fill", ".jd-mini-bar-fill",
 		".jd-op-bar", ".pj-status-bar", ".pj-progress-fill", ".cr-funnel-fill", ".cr-bar-fill", ".cr-stack-seg",
-		".cr-team-meter i"];
-	const BARS_Y = [".sl-trend-bar", ".ac-trend-bar", ".cr-trend-bar"];
+		".cr-team-meter i", ".dk-bar-fill"];
+	const BARS_Y = [".sl-trend-bar", ".ac-trend-bar", ".cr-trend-bar", ".dk-col"];
 	const COUNT_EXTRA = [".jd-vt-count"];
 
 	const css = (p, id) => {
@@ -248,7 +248,8 @@ ${r} .jdm-spin svg { animation: jdm-spin .7s linear infinite; }
 
 		brand_header(dash, p);
 		company_picker(dash, p);
-		dash.querySelectorAll(`.${p}-kpi`).forEach(kpi => {
+		// Tiles get an icon; a dashboard that draws its tiles after loading gets them as they appear.
+		const add_icons = scope => scope.querySelectorAll(`.${p}-kpi`).forEach(kpi => {
 			if (kpi.querySelector(`.${p}-kpi-icon, .jdm-kpi-icon`)) return;
 			const icon = document.createElement("span");
 			icon.className = "jdm-kpi-icon";
@@ -256,6 +257,7 @@ ${r} .jdm-spin svg { animation: jdm-spin .7s linear infinite; }
 			icon.innerHTML = jagadamba.dashboard.kpi_icon(label ? label.textContent : "");
 			kpi.appendChild(icon);
 		});
+		add_icons(dash);
 
 		const values = [`.${p}-kpi-val`, ...COUNT_EXTRA];
 		const rows = [`.${p}-panel [class$="-row"]`, `.${p}-panel tbody tr`];
@@ -276,7 +278,8 @@ ${r} .jdm-spin svg { animation: jdm-spin .7s linear infinite; }
 			}
 			parents.forEach(parent => {
 				if (!parent) return;
-				stagger(parent, [...BARS_X, ...BARS_Y]);
+				stagger(parent, [`.${p}-kpi`, `.${p}-panel`, ...BARS_X, ...BARS_Y]);
+				add_icons(parent);
 				[...parent.children].forEach((child, i) => {
 					if (rows.some(s => child.matches(s))) {
 						child.classList.add("jdm-row");

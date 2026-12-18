@@ -1246,3 +1246,57 @@ class CustomizationSyncTests(unittest.TestCase):
 		for f in glob.glob(str(root / "jagadamba" / "jagadamba" / "custom" / "*.json")):
 			with open(f) as fh:
 				self.assertEqual(json.load(fh).get("sync_on_migrate"), 0, f)
+
+
+class DeskDashboardTests(unittest.TestCase):
+	def card(self, **values):
+		base = dict(name="Sales Orders to Deliver", document_type="Sales Order", function="Count",
+			filters_json='[["Sales Order","status","in",["To Deliver"],false]]',
+			dynamic_filters_json='[["Sales Order","company","=","frappe.defaults.get_user_default(\\"Company\\")"]]')
+		base.update(values)
+		return Doc(base)
+
+	def filters(self, card, has_company=True):
+		from jagadamba.jagadamba import desk_dashboard as dd
+		meta = Mock()
+		meta.has_field = lambda field: has_company
+		with patch.object(dd.frappe, "get_meta", create=True, return_value=meta), \
+			patch.object(dd.frappe, "parse_json", create=True, side_effect=lambda v: __import__("json").loads(v) if isinstance(v, str) else v), \
+			patch.object(dd, "fiscal_year", return_value=["2026-01-01", "2026-12-31"]):
+			return dd.card_filters(card, "POOL PROCESS")
+
+	def test_company_from_the_header_replaces_the_users_default(self):
+		filters = self.filters(self.card())
+		self.assertIn(["Sales Order", "company", "=", "POOL PROCESS", False], filters)
+		self.assertFalse(any("get_user_default" in str(f) for f in filters))
+
+	def test_no_company_filter_on_shared_masters(self):
+		filters = self.filters(self.card(document_type="Customer", dynamic_filters_json="[]", filters_json="[]"), has_company=False)
+		self.assertEqual(filters, [])
+
+	def test_fiscal_year_range_and_this_month_for_stale_monthly_cards(self):
+		bills = self.filters(self.card(dynamic_filters_json='[["Sales Invoice","posting_date","Between","(frappe.boot.current_fiscal_year)"]]'))
+		self.assertIn(["Sales Invoice", "posting_date", "between", ["2026-01-01", "2026-12-31"], False], bills)
+		monthly = self.filters(self.card(name="Monthly Total Work Order", document_type="Work Order", dynamic_filters_json="[]",
+			filters_json='[["Work Order","docstatus","=",1],["Work Order","creation","between",["2020-06-08","2020-07-08"]]]'))
+		self.assertIn(["Work Order", "creation", "Timespan", "this month", False], monthly)
+		self.assertFalse(any(f[2] == "between" for f in monthly))
+
+	def test_tiles_open_their_list_filtered(self):
+		from jagadamba.jagadamba import desk_dashboard as dd
+		self.assertEqual(dd.route_options([["SO", "company", "=", "J", False], ["SO", "status", "in", ["A"], False]]), {"company": "J"})
+
+	def test_cards_without_a_type_count_as_document_type_cards(self):
+		from jagadamba.jagadamba import desk_dashboard as dd
+		card = self.card(type=None, label="", function="Count")
+		card.as_dict = lambda: dict(card)
+		result = types.ModuleType("frappe.desk.doctype.number_card.number_card")
+		result.get_result = lambda doc, filters: 4
+		mods = {n: types.ModuleType(n) for n in ("frappe.desk", "frappe.desk.doctype", "frappe.desk.doctype.number_card")}
+		mods["frappe.desk.doctype.number_card.number_card"] = result
+		with patch.dict(sys.modules, mods), \
+			patch.object(dd.frappe, "get_cached_doc", create=True, return_value=card), \
+			patch.object(dd.frappe, "has_permission", return_value=True), \
+			patch.object(dd, "card_filters", return_value=[]):
+			out = dd.number_card("Ongoing Job Card", "J", "AED")
+		self.assertEqual((out["value"], out["label"], out["currency"]), (4, "Ongoing Job Card", None))
