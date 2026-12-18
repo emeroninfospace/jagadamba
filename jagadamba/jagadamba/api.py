@@ -406,6 +406,13 @@ def get_pipeline_summary(project=None, type=None, company=None):
     wo_completed_filters = {"docstatus": 1, "status": ["in", ["Completed", "Closed"]]}
     jc_filters           = {"docstatus": ["!=", 2], "status": ["not in", ["Completed", "Cancelled"]]}
 
+    if company:
+        # BOM, Work Order and Job Card carry the company; an OCS follows its Sales Order.
+        for filters in (bom_draft_filters, wo_open_filters, wo_completed_filters, jc_filters):
+            filters["company"] = company
+        company_orders = frappe.db.get_all("Sales Order", filters={"company": company}, pluck="name")
+        ocs_filters["sales_order"] = ["in", company_orders or [""]]
+
     if type:
         so_filters["custom_types"] = type
 
@@ -419,12 +426,12 @@ def get_pipeline_summary(project=None, type=None, company=None):
         jc_filters["work_order"] = ["in", jc_work_orders or [""]]
 
     return {
-        "leads":                  count("Lead"),
-        "quotations":             count("Quotation", {"docstatus": ["!=", 2]}),
+        "leads":                  count("Lead", {"company": company} if company else {}),
+        "quotations":             count("Quotation", dict({"docstatus": ["!=", 2]}, **({"company": company} if company else {}))),
         "sales_orders":           count("Sales Order", so_filters),
         "ocs_open":               count("Order Confirmation Sheet", ocs_filters),
         "boms_in_design":         count("BOM", bom_draft_filters),
-        "boms":                   count("BOM", {"docstatus": 1, "is_active": 1}),
+        "boms":                   count("BOM", dict({"docstatus": 1, "is_active": 1}, **({"company": company} if company else {}))),
         "work_orders_open":       count("Work Order", wo_open_filters),
         "work_orders_completed":  count("Work Order", wo_completed_filters),
         "job_cards_open":         count("Job Card", jc_filters),
