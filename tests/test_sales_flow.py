@@ -349,8 +349,10 @@ class SetupTests(unittest.TestCase):
 		from jagadamba.patches import setup_estimation
 		api = setup_estimation.frappe
 		with patch.object(api.db, 'exists', return_value=True), patch.object(api.db, 'set_value') as write, \
-			patch.object(api, 'delete_doc', create=True) as delete:
+			patch.object(api, 'delete_doc', create=True) as delete, \
+			patch.object(setup_estimation.customizations, 'sync') as sync:
 			setup_estimation.execute()
+		sync.assert_called_once_with()
 		write.assert_not_called()
 		delete.assert_not_called()
 
@@ -1205,3 +1207,42 @@ class ProductionCompanyTests(unittest.TestCase):
 	def test_all_companies_has_no_company_filter(self):
 		counted = self.summary(None)
 		self.assertFalse(any("company" in f for fs in counted.values() for f in fs))
+
+
+class CustomizationSyncTests(unittest.TestCase):
+	def run_sync(self, stored, force=False):
+		from jagadamba import customizations
+		applied, saved = [], {}
+		utils = types.ModuleType("frappe.modules.utils")
+		utils.sync_customizations_for_doctype = lambda data, folder, name: applied.append(name)
+		folder = str(__import__("pathlib").Path(__file__).resolve().parents[1] / "jagadamba" / "jagadamba" / "custom")
+		with patch.dict(sys.modules, {"frappe.modules": types.ModuleType("frappe.modules"), "frappe.modules.utils": utils}), \
+			patch.object(customizations, "custom_folder", return_value=folder), \
+			patch.object(customizations.frappe.db, "get_global", create=True, side_effect=lambda key: stored.get(key)), \
+			patch.object(customizations.frappe.db, "set_global", create=True, side_effect=saved.__setitem__):
+			customizations.sync(force=force)
+		return applied, saved
+
+	def test_first_migrate_applies_every_file_then_nothing(self):
+		applied, saved = self.run_sync({})
+		self.assertIn("bom.json", applied)
+		self.assertEqual(len(applied), len(saved))
+		self.assertEqual(self.run_sync(saved)[0], [], "unchanged files are skipped")
+
+	def test_only_the_changed_file_is_applied(self):
+		_, saved = self.run_sync({})
+		saved["jagadamba_customization_hash:lead.json"] = "old"
+		self.assertEqual(self.run_sync(saved)[0], ["lead.json"])
+
+	def test_force_applies_all(self):
+		_, saved = self.run_sync({})
+		self.assertEqual(len(self.run_sync(saved, force=True)[0]), len(saved))
+
+	def test_frappe_does_not_also_sync_them(self):
+		import glob
+		import json
+		import pathlib
+		root = pathlib.Path(__file__).resolve().parents[1]
+		for f in glob.glob(str(root / "jagadamba" / "jagadamba" / "custom" / "*.json")):
+			with open(f) as fh:
+				self.assertEqual(json.load(fh).get("sync_on_migrate"), 0, f)
