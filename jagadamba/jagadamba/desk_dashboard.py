@@ -27,18 +27,17 @@ def get_desk_dashboard(workspace, company=None):
 	company = company or _default_company()
 	currency = frappe.get_cached_value("Company", company, "default_currency") if company else None
 
-	content = frappe.parse_json(desk.content or "[]")
+	# The desk's Number Cards and Charts tables, not its layout: the layout shows this dashboard
+	# in place of the cards, and keeps only the report charts Frappe draws itself.
 	cards, charts = [], []
-	for block in content:
-		data = block.get("data") or {}
-		if block.get("type") == "number_card" and data.get("number_card_name"):
-			card = number_card(data["number_card_name"], company, currency)
-			if card:
-				cards.append(card)
-		elif block.get("type") == "chart" and data.get("chart_name"):
-			chart = dashboard_chart(data["chart_name"], company, currency)
-			if chart:
-				charts.append(chart)
+	for row in desk.get("number_cards") or []:
+		card = number_card(row.number_card_name, company, currency) if row.number_card_name else None
+		if card:
+			cards.append(card)
+	for row in desk.get("charts") or []:
+		chart = dashboard_chart(row.chart_name, company, currency) if row.chart_name else None
+		if chart:
+			charts.append(chart)
 	return {"company": company, "currency": currency, "cards": cards, "charts": charts}
 
 
