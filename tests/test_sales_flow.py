@@ -1181,3 +1181,27 @@ class BomFromProjectTests(unittest.TestCase):
 	def test_no_finished_good_anywhere_is_refused(self):
 		with self.assertRaises(ValueError):
 			self.run_create(dict(self.PROJECT), [("TYRE", "(RM) Raw Material")])
+
+
+class ProductionCompanyTests(unittest.TestCase):
+	def summary(self, company):
+		from jagadamba.jagadamba import api
+		counted = {}
+		def count(doctype, filters=None):
+			counted.setdefault(doctype, []).append(dict(filters or {}))
+			return 0
+		with patch.object(api.frappe.db, "count", create=True, side_effect=count), \
+			patch.object(api.frappe.db, "get_all", create=True, return_value=["SO-1"]):
+			api.get_pipeline_summary(company=company)
+		return counted
+
+	def test_every_card_follows_the_company(self):
+		counted = self.summary("POOL PROCESS")
+		for doctype in ("Lead", "Quotation", "Sales Order", "BOM", "Work Order", "Job Card"):
+			for filters in counted[doctype]:
+				self.assertEqual(filters.get("company"), "POOL PROCESS", doctype)
+		self.assertEqual(counted["Order Confirmation Sheet"][0]["sales_order"], ["in", ["SO-1"]])
+
+	def test_all_companies_has_no_company_filter(self):
+		counted = self.summary(None)
+		self.assertFalse(any("company" in f for fs in counted.values() for f in fs))
