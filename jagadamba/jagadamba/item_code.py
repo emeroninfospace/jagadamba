@@ -35,10 +35,16 @@ def uses_auto_code(item_type):
 	return bool(item_type) and bool(cint(frappe.get_cached_value("Type", item_type, "auto_item_code")))
 
 
+def is_classified(doc):
+	"""Trailers store items follow the classification; the sales team's items (Sales Team Item)
+	keep the code they type and any Item Group."""
+	return uses_auto_code(doc.get("custom_types")) and not cint(doc.get("custom_sales_item"))
+
+
 def set_item_code(doc, method=None):
 	"""Item before_insert. A code already in the group's pattern (an import of existing items) is
 	kept and the counter moves past it; anything else is replaced by the next number."""
-	if not uses_auto_code(doc.get("custom_types")):
+	if not is_classified(doc):
 		return
 	prefix = get_code_prefix(doc.get("item_group"))
 	if not prefix:
@@ -57,6 +63,10 @@ def set_classification(doc, method=None):
 	for field, label in (("custom_design_item", "Design Item"), ("custom_finished_item", "Finished Item")):
 		if doc.get(field) and doc.get(field) == doc.get("name"):
 			frappe.throw(frappe._("{0} cannot be the item itself.").format(frappe._(label)))
+	if cint(doc.get("custom_sales_item")):
+		# Not classified: no category or group left over from before the box was ticked.
+		doc.custom_mat_group = doc.custom_material_category = None
+		return
 	if not uses_auto_code(doc.get("custom_types")):
 		return
 	group = category = None
