@@ -9,6 +9,23 @@ function classified(frm) {
 	return Boolean(frm.doc.custom_auto_item_code && !frm.doc.custom_sales_item);
 }
 
+// Sales team users (Sales Executive without a design, stores, purchasing or admin role) get
+// "Sales Team Item" ticked on new Trailers items; they can still untick it.
+const SALES_ROLES = ["Sales Executive"];
+const CLASSIFYING_ROLES = ["System Manager", "Design Engineer", "Engineering Head", "Stores User",
+	"Procurement Engineer", "Stock Manager"];
+function is_sales_team_user() {
+	const has = role => Boolean(frappe.user && frappe.user.has_role && frappe.user.has_role(role));
+	return SALES_ROLES.some(has) && !CLASSIFYING_ROLES.some(has);
+}
+// Returns the set_value promise when it ticks (its handler then refreshes the layout), else null.
+function tick_for_sales_team(frm) {
+	if (frm.is_new() && frm.doc.custom_auto_item_code && !frm.doc.custom_sales_item && is_sales_team_user()) {
+		return frm.set_value("custom_sales_item", 1);
+	}
+	return null;
+}
+
 frappe.ui.form.on("Item", {
 	setup(frm) {
 		const query = "jagadamba.jagadamba.item_code.classification_query";
@@ -25,6 +42,8 @@ frappe.ui.form.on("Item", {
 	},
 
 	refresh(frm) {
+		const ticked = tick_for_sales_team(frm);
+		if (ticked) return ticked;
 		show_classification_labels(frm);
 		return show_item_code_rule(frm);
 	},
@@ -42,6 +61,8 @@ frappe.ui.form.on("Item", {
 
 	custom_types(frm) { return show_item_code_rule(frm); },
 	custom_auto_item_code(frm) {
+		const ticked = tick_for_sales_team(frm);
+		if (ticked) return ticked;
 		show_classification_labels(frm);
 		return show_item_code_rule(frm);
 	},
