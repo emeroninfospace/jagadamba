@@ -337,6 +337,20 @@ async function test(name, fn) { await fn(); assert.equal(pending.length,0,`${nam
 			assert.equal(props['item_group.label'],'Mat Sub-Group Description');assert.equal(shown.custom_parent_item,true);
 		} finally {context.frappe.call=original;}
 	});
+	await test('sales team users get Sales Team Item ticked on new trailers items',async()=>{
+		const original=context.frappe.call;context.frappe.call=async()=>({message:null});
+		const roles=new Set(['Sales Executive','Sales User']);context.frappe.user={has_role:r=>roles.has(r)};
+		try {
+			const make=(data,isNew=true)=>{const frm=form('Item',{custom_types:'Trailers',...data},isNew);frm.toggle_display=()=>{};return frm;};
+			let frm=make({});await frm.set_value('custom_auto_item_code',1);
+			assert.equal(frm.doc.custom_sales_item,1,'ticked when the Type is chosen');
+			frm=make({custom_auto_item_code:1});await handlers['Item.refresh'][0](frm);assert.equal(frm.doc.custom_sales_item,1,'ticked on a new form');
+			frm=make({custom_auto_item_code:1},false);await handlers['Item.refresh'][0](frm);assert.ok(!frm.doc.custom_sales_item,'saved items untouched');
+			frm=make({custom_auto_item_code:0});await handlers['Item.refresh'][0](frm);assert.ok(!frm.doc.custom_sales_item,'only trailers');
+			roles.add('Design Engineer');frm=make({custom_auto_item_code:1});await handlers['Item.refresh'][0](frm);
+			assert.ok(!frm.doc.custom_sales_item,'designers keep the classification');
+		} finally {context.frappe.call=original;delete context.frappe.user;}
+	});
 	await test('quotation for a lead with an existing customer keeps the lead reference',async()=>{
 		const original=context.frappe.call;context.frappe.call=async()=>({message:{}});
 		try {
