@@ -318,6 +318,25 @@ async function test(name, fn) { await fn(); assert.equal(pending.length,0,`${nam
 			assert.equal(frm.doc.custom_mat_group,'');assert.equal(frm.doc.item_group,'','clearing the group clears the sub-group');
 		} finally {context.frappe.call=original;}
 	});
+	await test('trailers sales team item: typed code, plain item group, classification hidden',async()=>{
+		const original=context.frappe.call;const calls=[];context.frappe.call=async(o)=>{calls.push(o);return {message:{prefix:'404060',next:'4040600069'}};};
+		try {
+			const props={};const reqd={};const shown={};
+			const frm=form('Item',{custom_types:'Trailers',custom_auto_item_code:1,custom_sales_item:1,item_group:'Trailers',item_code:'TT-3AXLE',
+				custom_mat_group:'HR/CR SHEET & PLATE',custom_material_category:'(RM) Raw Material',custom_parent_item:1});
+			frm.set_df_property=(field,prop,value)=>{props[field+'.'+prop]=value;};frm.toggle_reqd=(field,value)=>{reqd[field]=value;};
+			frm.fields_dict={custom_parent_item:{}};frm.toggle_display=(field,value)=>{shown[field]=value;};
+			const queries={};frm.set_query=(field,fn)=>{queries[field]=fn;};
+			for (const handler of handlers['Item.setup']) handler(frm);
+			assert.deepEqual(JSON.parse(JSON.stringify(queries.item_group())),{filters:[['Item Group','docstatus','!=',2]]},'any item group');
+			await handlers['Item.custom_sales_item'][0](frm);
+			assert.equal(frm.doc.custom_mat_group,'');assert.equal(frm.doc.custom_material_category,'');assert.equal(frm.doc.custom_parent_item,0);
+			assert.equal(props['item_group.label'],'Item Group');assert.equal(shown.custom_parent_item,false);
+			assert.equal(reqd.item_code,true);assert.equal(frm.doc.item_code,'TT-3AXLE','typed code kept');assert.equal(calls.length,0,'no generated code');
+			frm.doc.custom_sales_item=0;await handlers['Item.custom_sales_item'][0](frm);
+			assert.equal(props['item_group.label'],'Mat Sub-Group Description');assert.equal(shown.custom_parent_item,true);
+		} finally {context.frappe.call=original;}
+	});
 	await test('quotation for a lead with an existing customer keeps the lead reference',async()=>{
 		const original=context.frappe.call;context.frappe.call=async()=>({message:{}});
 		try {
